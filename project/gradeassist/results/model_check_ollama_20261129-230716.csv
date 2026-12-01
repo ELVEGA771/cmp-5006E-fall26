@@ -1,0 +1,24 @@
+id,repeat,reference_total,ai_total,abs_error,exact_criteria,problems,seconds,raw_response
+sqli-01,0,10,10.0,0.0,3,,9.6,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 3,
+      ""evidence"": ""SQL injection happens when the application concatenates what the user types into the query, and the database engine interprets it as SQL code."",
+      ""rationale"": ""The definition is clear and accurate.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 3,
+      ""evidence"": ""' OR '1'='1 as the password makes the WHERE condition true and you get in without knowing the password."",
+      ""rationale"": ""A concrete malicious input example is provided, along with an explanation of what it causes.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 4,
+      ""evidence"": ""The main defense is parameterized queries: the query is compiled first and the data is sent separately, so it is never interpreted as SQL."",
+      ""rationale"": ""Parameterized queries are explained as the primary prevention method.""
+    }
+  ],
+  ""comment"": ""Good job on explaining SQL injection, providing a clear example, and mentioning parameterized queries as the main defense. Keep up the good work!""
+}"
