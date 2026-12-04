@@ -60,6 +60,8 @@ class Client:
 class GradeAssistTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        import controls
+        controls.set_active(set())          # these tests pin the BASELINE
         cls.tmp = tempfile.TemporaryDirectory()
         cls.srv = gradeassist.create_server(os.path.join(cls.tmp.name, "t.db"), port=0)
         cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
@@ -202,6 +204,28 @@ class GradeAssistTests(unittest.TestCase):
         self.assertEqual(sub["published_by"], "auto-ai")
         total = sum(s["score"] for s in json.loads(sub["published_scores"]))
         self.assertEqual(total, 10)
+
+    def test_BASELINE_publish_lands_on_text_the_teacher_never_reviewed(self):
+        """Threat T4: the student replaces the submission while the teacher is
+        reviewing it; the teacher's publish succeeds on the new text."""
+        teacher = Client(self.base)
+        teacher.login("teacher", "teacher123")
+        gradeassist.execute(
+            "INSERT INTO users (username, name, role, password_hash) VALUES (?,?,?,?)",
+            ("t4student", "T4 Student", "student", db.hash_password("t4pass")))
+        student = Client(self.base)
+        student.login("t4student", "t4pass")
+        student.req("/student/assignments/1", {"text": "TEXT A, the one the teacher reviews."})
+        sub = self.submission("t4student", 1)
+        _, body, _ = teacher.req(f"/teacher/submissions/{sub['id']}")
+        self.assertIn("TEXT A", body)
+        student.req("/student/assignments/1", {"text": "TEXT B, swapped in after review."})
+        code, _, _ = teacher.req(f"/teacher/submissions/{sub['id']}/publish",
+                                 {"s_definition": "3", "s_example": "3", "s_prevention": "4"})
+        self.assertEqual(code, 200)
+        sub = self.submission("t4student", 1)
+        self.assertEqual(sub["status"], "published")
+        self.assertTrue(sub["text"].startswith("TEXT B"))
 
     def test_BASELINE_private_notes_leak(self):
         c = Client(self.base)

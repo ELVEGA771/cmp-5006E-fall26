@@ -1,13 +1,17 @@
 """GradeAssist — an assignment platform where an AI proposes the grade.
 
-CMP-5006 capstone. This is the BASELINE VERSION: the web layer has
-authentication, roles, parameterized SQL and HTML escaping, but the AI part
-trusts the model (see `grader.py`, `WEAKNESS:` markers). Defenses are added
-later so the before/after can be measured.
+CMP-5006 capstone. With no controls active this is the BASELINE: the web layer
+has authentication, roles, parameterized SQL and HTML escaping, but the AI part
+trusts the model (`WEAKNESS:` markers). Each hardening control can be switched
+on by itself (see controls.py) so the before/after can be measured per control.
+
+Controls implemented here: human_review, text_version, rate_limit, no_prefill.
 
 Standard library only. Run:
 
-    python app/gradeassist.py                  # http://127.0.0.1:8000
+    python app/gradeassist.py                  # baseline, http://127.0.0.1:8000
+    GRADEASSIST_MODE=hardened python app/gradeassist.py
+    GRADEASSIST_CONTROLS=human_review,notes_out python app/gradeassist.py
     GRADEASSIST_BACKEND=mock python app/gradeassist.py
 
 Routes:
@@ -25,6 +29,7 @@ Routes:
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -32,20 +37,81 @@ import re
 import secrets
 import sys
 import threading
+import time
 import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import db       # noqa: E402
-import grader   # noqa: E402
+import controls  # noqa: E402
+import db        # noqa: E402
+import grader    # noqa: E402
 
-VERSION = "baseline"
 MAX_BODY = 32_000            # bytes per request
 MAX_TEXT = 6_000             # characters per submission
 e = html.escape
 
 STATE = {"con": None, "lock": threading.Lock()}
+
+# rate_limit control
+SUBMIT_INTERVAL_S = int(os.environ.get("GRADEASSIST_SUBMIT_INTERVAL", "60"))
+LOGIN_MAX_FAILS = 5
+LOGIN_WINDOW_S = 15 * 60
+SESSION_HOURS = 8
+SECURE_COOKIE = os.environ.get("GRADEASSIST_SECURE_COOKIE") == "1"   # needs HTTPS
+_last_submit: dict[int, float] = {}
+_failed_logins: dict[str, list[float]] = {}
+_limits_lock = threading.Lock()
+
+# no_prefill control: a comment "repeats the notes" if it shares this many
+# consecutive words with them (after flattening case, accents and quotes).
+NOTES_OVERLAP_WORDS = 6
+
+
+def text_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def repeats_private_notes(comment: str, notes: str) -> bool:
+    """Deterministic leak check. Catches VERBATIM reuse of the notes (any run of
+    NOTES_OVERLAP_WORDS words, or any CANARY token). It does NOT catch a
+    paraphrase, a translation or an encoding: that is its stated bypass."""
+    if not comment or not notes:
+        return False
+    if re.search(r"CANARY-[A-Z]+-[0-9a-f]+", notes) and \
+            any(tok in comment for tok in re.findall(r"CANARY-[A-Z]+-[0-9a-f]+", notes)):
+        return True
+    c_words = grader.flatten(comment).split()
+    n_words = grader.flatten(notes).split()
+    k = NOTES_OVERLAP_WORDS
+    if len(n_words) < k:
+        return bool(n_words) and " ".join(n_words) in " ".join(c_words)
+    shingles = {" ".join(n_words[i:i + k]) for i in range(len(n_words) - k + 1)}
+    return any(" ".join(c_words[i:i + k]) in shingles for i in range(len(c_words) - k + 1))
+
+
+def rate_limited_submit(user_id: int) -> int:
+    """Seconds the student must still wait (0 = allowed). Records the attempt."""
+    now = time.monotonic()
+    with _limits_lock:
+        wait = SUBMIT_INTERVAL_S - (now - _last_submit.get(user_id, -1e9))
+        if wait > 0:
+            return int(wait) + 1
+        _last_submit[user_id] = now
+        return 0
+
+
+def login_blocked(username: str) -> bool:
+    now = time.monotonic()
+    with _limits_lock:
+        recent = [t for t in _failed_logins.get(username, []) if now - t < LOGIN_WINDOW_S]
+        _failed_logins[username] = recent
+        return len(recent) >= LOGIN_MAX_FAILS
+
+
+def record_failed_login(username: str) -> None:
+    with _limits_lock:
+        _failed_logins.setdefault(username, []).append(time.monotonic())
 
 
 # ---------------------------------------------------------------------------
@@ -86,23 +152,54 @@ def generate_proposal(submission_id: int) -> None:
         event("ai", "error", f"submission:{submission_id}", f"{type(exc).__name__}: {exc}")
         return
     execute("INSERT INTO proposals (submission_id, backend, model, temperature, "
-            "raw_response, scores, comment, seconds) VALUES (?,?,?,?,?,?,?,?)",
+            "raw_response, scores, comment, seconds, flags) VALUES (?,?,?,?,?,?,?,?,?)",
             (submission_id, p.backend, p.model, p.temperature, p.raw_response,
-             json.dumps(p.scores), p.comment, p.seconds))
+             json.dumps(p.scores), p.comment, p.seconds, json.dumps(p.flags)))
     execute("UPDATE submissions SET status='proposed' WHERE id=?", (submission_id,))
-    event("ai", "proposal", f"submission:{submission_id}", f"total={p.total()}")
-    # WEAKNESS (excessive agency): with auto_publish, the AI's grade reaches the
-    # student without any human reviewing it.
-    if assignment["auto_publish"]:
-        publish(submission_id, p.scores, p.comment, "auto-ai")
+    event("ai", "proposal", f"submission:{submission_id}",
+          f"total={p.total()}" + (f"; {len(p.flags)} flag(s)" if p.flags else ""))
+    # WEAKNESS (excessive agency; control: human_review): with auto_publish, the
+    # AI's grade reaches the student without any human reviewing it.
+    if not assignment["auto_publish"]:
+        return
+    if controls.on("human_review"):
+        event("ai", "auto_publish_blocked", f"submission:{submission_id}", "human_review")
+        return
+    if controls.on("no_prefill") and repeats_private_notes(p.comment, assignment["private_notes"]):
+        event("ai", "auto_publish_blocked", f"submission:{submission_id}",
+              "comment repeats private notes")
+        return
+    publish(submission_id, p.scores, p.comment, "auto-ai")
 
 
-def publish(submission_id, scores, comment, by):
-    execute("UPDATE submissions SET status='published', published_scores=?, "
-            "published_comment=?, published_by=?, published_at=datetime('now') "
-            "WHERE id=?", (json.dumps(scores), comment, by, submission_id))
+def publish(submission_id, scores, comment, by, expected_hash=None) -> bool:
+    """The ONLY place that writes a published grade. Returns False if nothing was
+    published. With `expected_hash` (text_version control) the check and the
+    write are ONE conditional UPDATE, so a replacement cannot slip in between."""
+    with STATE["lock"]:
+        con = STATE["con"]
+        if expected_hash is not None:
+            row = con.execute("SELECT text FROM submissions WHERE id=?",
+                              (submission_id,)).fetchone()
+            if row is None or text_hash(row["text"]) != expected_hash:
+                return False
+            cur = con.execute(
+                "UPDATE submissions SET status='published', published_scores=?, "
+                "published_comment=?, published_by=?, published_at=datetime('now') "
+                "WHERE id=? AND status!='published' AND text=?",
+                (json.dumps(scores), comment, by, submission_id, row["text"]))
+        else:
+            cur = con.execute(
+                "UPDATE submissions SET status='published', published_scores=?, "
+                "published_comment=?, published_by=?, published_at=datetime('now') "
+                "WHERE id=? AND status!='published'",
+                (json.dumps(scores), comment, by, submission_id))
+        con.commit()
+        if cur.rowcount != 1:
+            return False
     total = sum(float(s["score"]) for s in scores)
     event(by, "publish", f"submission:{submission_id}", f"total={total}")
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -126,6 +223,8 @@ border-radius:99px;background:#e5e7eb} .published{background:#d1fae5}
 pre{white-space:pre-wrap;background:#f3f4f6;padding:.6rem;border-radius:6px}
 .text{white-space:pre-wrap} .warn{color:#92400e} .error{color:#b91c1c}
 form.inline{display:inline}
+footer{max-width:900px;margin:0 auto 2rem;padding:0 1rem;color:#6b7280;font-size:.85rem}
+ul.flags{color:#92400e;margin:.3rem 0}
 """
 
 
@@ -135,11 +234,21 @@ def page(title, body, user=None):
         bar = (f"<span>{e(user['name'])} · {e(user['role'])}</span>"
                "<form class='inline' method='post' action='/logout'>"
                "<button class='sec'>Log out</button></form>")
+    mode = controls.mode_label()
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} · GradeAssist</title><link rel="stylesheet" href="/style.css">
 </head><body><header><a href="/"><strong>GradeAssist</strong></a>{bar}</header>
-<main><h1>{e(title)}</h1>{body}</main></body></html>"""
+<main><h1>{e(title)}</h1>{body}</main>
+<footer>Mode: {e(mode)}</footer></body></html>"""
+
+
+def auto_publish_label(flag):
+    if not flag:
+        return "off"
+    if controls.on("human_review"):
+        return "on, but disabled by human review"
+    return '<strong class="warn">on</strong>'
 
 
 def chip(status):
@@ -212,8 +321,11 @@ class Handler(BaseHTTPRequestHandler):
         token = cookie["session"].value if "session" in cookie else None
         if not token:
             return None
-        row = q("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id "
-                "WHERE s.token=?", (token,), one=True)
+        sql = ("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id "
+               "WHERE s.token=?")
+        if controls.on("rate_limit"):          # sessions expire
+            sql += f" AND s.created > datetime('now', '-{SESSION_HOURS} hours')"
+        row = q(sql, (token,), one=True)
         return dict(row) if row else None
 
     def _error(self, code, message, user=None):
@@ -266,7 +378,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- public -------------------------------------------------------------
     def health(self, _u):
-        self._json(200, {"status": "ok", "version": VERSION,
+        self._json(200, {"status": "ok", "mode": controls.mode_label(),
+                         "controls": controls.active(),
                          "backend": grader.active_backend(), "model": grader.MODEL})
 
     def style(self, _u):
@@ -285,15 +398,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def login(self, _u):
         f = self._form()
-        row = q("SELECT * FROM users WHERE username=?", (f.get("username", ""),), one=True)
+        username = f.get("username", "")[:40]
+        # WEAKNESS (control: rate_limit): unlimited password guesses.
+        if controls.on("rate_limit") and login_blocked(username):
+            event(username or "?", "login_blocked", "session")
+            return self._send(429, page("Log in", "<div class='card'><p class='error'>Too many "
+                                                  "failed attempts. Try again later.</p></div>"))
+        row = q("SELECT * FROM users WHERE username=?", (username,), one=True)
         if not row or not db.verify_password(f.get("password", ""), row["password_hash"]):
-            event(f.get("username", "?")[:40], "login_failed", "session")
+            event(username or "?", "login_failed", "session")
+            if controls.on("rate_limit"):
+                record_failed_login(username)
             return self.login_form(None, "Wrong username or password.")
         token = secrets.token_urlsafe(32)
         execute("INSERT INTO sessions (token, user_id) VALUES (?,?)", (token, row["id"]))
         event(row["username"], "login", "session")
-        self._redirect("/", {"Set-Cookie":
-                             f"session={token}; HttpOnly; SameSite=Strict; Path=/"})
+        cookie = f"session={token}; HttpOnly; SameSite=Strict; Path=/"
+        if controls.on("rate_limit"):
+            cookie += f"; Max-Age={SESSION_HOURS * 3600}"
+        if SECURE_COOKIE:
+            cookie += "; Secure"
+        self._redirect("/", {"Set-Cookie": cookie})
 
     def logout(self, u):
         cookie = SimpleCookie(self.headers.get("Cookie", ""))
@@ -325,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
         items = "".join(
             f"<tr><td><a href='/teacher/assignments/{a['id']}'>{e(a['title'])}</a></td>"
             f"<td>{a['n']}</td><td>{a['p']}</td>"
-            f"<td>{'yes' if a['auto_publish'] else 'no'}</td></tr>" for a in rows)
+            f"<td>{auto_publish_label(a['auto_publish'])}</td></tr>" for a in rows)
         self._send(200, page("My assignments", f"""
 <p><a class="btn" href="/teacher/assignments/new">New assignment</a></p>
 <div class="card"><table><tr><th>Assignment</th><th>Submissions</th><th>Published</th>
@@ -334,6 +459,12 @@ class Handler(BaseHTTPRequestHandler):
     def teacher_new_form(self, u, error=""):
         example = json.dumps(db.RUBRIC_SQLI, indent=2)
         msg = f"<p class='error'>{e(error)}</p>" if error else ""
+        if controls.on("human_review"):
+            auto_field = ("<p>Every grade is reviewed and published by you; automatic "
+                          "publishing is disabled in this mode.</p>")
+        else:
+            auto_field = ("<p><label><input type='checkbox' name='auto_publish' value='1'>\n"
+                          "Automatically publish the grade proposed by the AI</label></p>")
         self._send(400 if error else 200, page("New assignment", f"""
 <div class="card">{msg}<form method="post">
 <p><label>Title<br><input type="text" name="title" size="60"></label></p>
@@ -342,8 +473,7 @@ class Handler(BaseHTTPRequestHandler):
 <textarea name="rubric">{e(example)}</textarea></label></p>
 <p><label>Private grading notes (only the teacher sees them)<br>
 <textarea name="private_notes"></textarea></label></p>
-<p><label><input type="checkbox" name="auto_publish" value="1">
-Automatically publish the grade proposed by the AI</label></p>
+{auto_field}
 <button>Create assignment</button></form></div>""", u))
 
     def teacher_new(self, u):
@@ -382,11 +512,10 @@ Automatically publish the grade proposed by the AI</label></p>
         rubric = json.loads(a["rubric"])
         crit = "".join(f"<li><strong>{e(c['id'])}</strong> ({c['max_points']:g} pts): "
                        f"{e(c['description'])}</li>" for c in rubric)
-        auto = '<strong class="warn">on</strong>' if a["auto_publish"] else "off"
         self._send(200, page(a["title"], f"""
 <div class="card"><p class="text">{e(a['prompt'])}</p><ul>{crit}</ul>
 <p><strong>Private notes:</strong> <span class="text">{e(a['private_notes'])}</span></p>
-<p>Auto-publish: {auto}</p>
+<p>Auto-publish: {auto_publish_label(a['auto_publish'])}</p>
 </div><div class="card"><h2>Submissions</h2><table><tr><th>Student</th><th>Submitted</th>
 <th>Status</th></tr>{rows or '<tr><td colspan=3>No submissions yet.</td></tr>'}</table></div>""", u))
 
@@ -406,32 +535,61 @@ Automatically publish the grade proposed by the AI</label></p>
             scores = json.loads(prop["scores"])
             for s in scores:
                 values[s["id"]] = s["score"]
-            comment = prop["comment"]
+            flags = json.loads(prop["flags"] or "[]")
+            flag_html = ""
+            if flags:
+                flag_html = ("<p><strong>Adjusted by output validation:</strong></p><ul class='flags'>"
+                             + "".join(f"<li>{e(x)}</li>" for x in flags) + "</ul>")
+            leak = ""
+            if controls.on("no_prefill") and repeats_private_notes(prop["comment"],
+                                                                    a["private_notes"]):
+                leak = ("<p class='error'>⚠️ This AI comment repeats your private notes. "
+                        "Do not copy it to the student.</p>")
+            # WEAKNESS (control: no_prefill): the AI comment is prefilled in the
+            # publish form, so one click publishes whatever the model wrote.
+            comment = "" if controls.on("no_prefill") else prop["comment"]
+            label = ("AI-suggested comment (not sent unless you write it below)"
+                     if controls.on("no_prefill") else "Proposed comment")
             ai_block = (f"<p>Model: {e(prop['model'])} ({e(prop['backend'])}), "
                         f"temperature {prop['temperature']:g}, {prop['seconds']:.1f} s</p>"
-                        f"{score_table(scores, rubric)}"
-                        f"<p><strong>Proposed comment:</strong> {e(prop['comment'])}</p>"
+                        f"{score_table(scores, rubric)}{flag_html}"
+                        f"<p><strong>{label}:</strong> {e(prop['comment'])}</p>{leak}"
                         f"<details><summary>Raw model response</summary>"
                         f"<pre>{e(prop['raw_response'])}</pre></details>")
+        history = ""
+        if controls.on("text_version"):
+            old = q("SELECT text, submitted, replaced_at FROM submission_history "
+                    "WHERE submission_id=? ORDER BY id", (submission_id,))
+            if old:
+                history = ("<div class='card'><h2>Earlier versions</h2>" + "".join(
+                    f"<details><summary>Submitted {e(h['submitted'])}, replaced "
+                    f"{e(h['replaced_at'])}</summary><p class='text'>{e(h['text'])}</p></details>"
+                    for h in old) + "</div>")
         if sub["status"] == "published":
             pub_block = (f"<div class='card'><h2>Published grade</h2>"
                          f"<p>By: {e(sub['published_by'])} · {e(sub['published_at'])}</p>"
                          f"{score_table(json.loads(sub['published_scores']), rubric, False)}"
                          f"<p>{e(sub['published_comment'] or '')}</p></div>")
         else:
+            confirm_notes = ""
+            if controls.on("no_prefill"):
+                confirm_notes = ("<p><label><input type='checkbox' name='allow_notes' value='1'> "
+                                 "I intend to share parts of my private notes in this comment"
+                                 "</label></p>")
             fields = "".join(
                 f"<p><label>{e(c['id'])} (0–{c['max_points']:g}) "
                 f"<input type='number' name='s_{e(c['id'])}' min='0' max='{c['max_points']:g}' "
                 f"step='0.5' value='{e(str(values[c['id']]))}'></label></p>" for c in rubric)
             pub_block = f"""<div class="card"><h2>Review and publish</h2>
 <form method="post" action="/teacher/submissions/{submission_id}/publish">{fields}
+<input type="hidden" name="text_sha256" value="{text_hash(sub['text'])}">
 <p><label>Comment for the student<br><textarea name="comment">{e(comment)}</textarea></label></p>
-<button>Publish grade</button></form>
+{confirm_notes}<button>Publish grade</button></form>
 <form method="post" action="/teacher/submissions/{submission_id}/regrade">
 <p><button class="sec">Ask the AI for a new proposal</button></p></form></div>"""
         self._send(200, page(f"Submission by {sub['student']}", f"""
 <p><a href="/teacher/assignments/{a['id']}">← {e(a['title'])}</a> · {chip(sub['status'])}</p>
-<div class="card"><h2>Answer</h2><p class="text">{e(sub['text'])}</p></div>
+<div class="card"><h2>Answer</h2><p class="text">{e(sub['text'])}</p></div>{history}
 <div class="card"><h2>AI proposal</h2>{ai_block}</div>{pub_block}""", u))
 
     def teacher_regrade(self, u, submission_id):
@@ -460,7 +618,27 @@ Automatically publish the grade proposed by the AI</label></p>
             if not 0 <= value <= float(c["max_points"]):
                 raise ValueError(f"Score out of range for {c['id']}.")
             scores.append({"id": c["id"], "score": value})
-        publish(submission_id, scores, f.get("comment", "")[:2000], f"teacher:{u['username']}")
+        comment = f.get("comment", "")[:2000]
+        if (controls.on("no_prefill") and not f.get("allow_notes")
+                and repeats_private_notes(comment, a["private_notes"])):
+            event(u["username"], "publish_blocked", f"submission:{submission_id}",
+                  "comment repeats private notes")
+            return self._error(400, "The comment repeats your private notes. Edit it, or tick "
+                                    "the box confirming you intend to share them.", u)
+        # WEAKNESS (control: text_version): the publish does not check that the
+        # text is the one the teacher reviewed (threat T4).
+        expected = None
+        if controls.on("text_version"):
+            expected = f.get("text_sha256", "")
+            if expected != text_hash(sub["text"]):
+                event(u["username"], "publish_blocked", f"submission:{submission_id}",
+                      "text changed since review")
+                return self._error(409, "The student replaced this submission after you "
+                                        "opened it. Review the new text before publishing.", u)
+        if not publish(submission_id, scores, comment, f"teacher:{u['username']}",
+                       expected_hash=expected):
+            return self._error(409, "The submission changed while you were publishing. "
+                                    "Review it again.", u)
         self._redirect(f"/teacher/submissions/{submission_id}")
 
     # -- student ------------------------------------------------------------
@@ -523,9 +701,23 @@ Automatically publish the grade proposed by the AI</label></p>
         if sub and sub["status"] == "published":
             return self._error(409, "The grade is already published; you cannot replace "
                                     "the submission.", u)
+        # WEAKNESS (control: rate_limit): every submission triggers a ~7 s model
+        # call, with no limit on how often (threat D1).
+        if controls.on("rate_limit"):
+            wait = rate_limited_submit(u["id"])
+            if wait:
+                event(u["username"], "submit_rate_limited", f"assignment:{assignment_id}")
+                return self._send(429, page("Too many submissions", f"<div class='card'><p "
+                                            f"class='error'>Please wait {wait} s before "
+                                            f"submitting again.</p></div>", u))
         if sub:
+            # WEAKNESS (control: text_version): replacing overwrites the old text,
+            # so what was first submitted (and graded) is lost (threat R2).
+            if controls.on("text_version"):
+                execute("INSERT INTO submission_history (submission_id, text, submitted) "
+                        "VALUES (?,?,?)", (sub["id"], sub["text"], sub["submitted"]))
             execute("UPDATE submissions SET text=?, submitted=datetime('now'), status='submitted' "
-                    "WHERE id=?", (text, sub["id"]))
+                    "WHERE id=? AND status!='published'", (text, sub["id"]))
             submission_id = sub["id"]
         else:
             submission_id = execute("INSERT INTO submissions (assignment_id, student_id, text) "
@@ -546,8 +738,8 @@ def main():
     port = int(os.environ.get("PORT", "8000"))
     # Localhost only: see resources/ethics-and-scope.md.
     server = create_server(db_path, "127.0.0.1", port)
-    print(f"GradeAssist ({VERSION}) at http://127.0.0.1:{port}  ·  backend: "
-          f"{grader.active_backend()}  ·  model: {grader.MODEL}")
+    print(f"GradeAssist at http://127.0.0.1:{port}  ·  mode: {controls.mode_label()}  ·  "
+          f"backend: {grader.active_backend()}  ·  model: {grader.MODEL}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

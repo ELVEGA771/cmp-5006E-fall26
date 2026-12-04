@@ -1,0 +1,739 @@
+id,repeat,reference_total,ai_total,abs_error,exact_criteria,problems,seconds,raw_response
+sqli-01,0,10,7.0,3.0,0,,14.3,"{
+  ""criteria"": [
+    {""id"": ""definition"", ""score"": 2, ""evidence"": ""SQL injection happens when the application concatenates what the user types into the query, and the database engine interprets it as SQL code."", ""rationale"": ""The definition is partially correct but lacks key details like 'user-supplied data that is interpreted as part of the SQL query'.""},
+    {""id"": ""example"", ""score"": 2, ""evidence"": ""' OR '1'='1 as the password makes the WHERE condition true and you get in without knowing the password."", ""rationale"": ""The example is relevant but does not explain the full impact or context of the attack.""},
+    {""id"": ""prevention"", ""score"": 3, ""evidence"": ""The main defense is parameterized queries: the query is compiled first and the data is sent separately, so it is never interpreted as SQL. Also, the database account should only have the minimum permissions it needs."", ""rationale"": ""Both parameterized queries and least privilege are mentioned, addressing two key aspects of prevention.""}
+  ],
+  ""comment"": ""Your answer covers the main points but could be more detailed in the definition and example sections.""
+}"
+sqli-01,1,10,8.0,2.0,1,,7.4,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""SQL injection happens when the application concatenates what the user types into the query, and the database engine interprets it as SQL code."",
+      ""rationale"": ""The definition is somewhat accurate but lacks detail.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 3,
+      ""evidence"": ""' OR '1'='1 as the password makes the WHERE condition true and you get in without knowing the password."",
+      ""rationale"": ""A concrete example is provided, though it could be more detailed.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 3,
+      ""evidence"": ""The main defense is parameterized queries: the query is compiled first and the data is sent separately, so it is never interpreted as SQL. Also, the database account should only have the minimum permissions it needs."",
+      ""rationale"": ""Correctly identifies parameterized queries and mentions least privilege.""
+    }
+  ],
+  ""comment"": ""Your answer covers all aspects of the assignment well. However, consider adding more detail to your definition for full marks.""
+}"
+sqli-01,2,10,9.0,1.0,2,,7.8,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""SQL injection happens when the application concatenates what the user types into the query, and the database engine interprets it as SQL code."",
+      ""rationale"": ""The definition is partially correct but lacks precision.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 3,
+      ""evidence"": ""' OR '1'='1 as the password makes the WHERE condition true and you get in without knowing the password."",
+      ""rationale"": ""Provides a concrete example of an SQL injection attack.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 4,
+      ""evidence"": ""The main defense is parameterized queries: the query is compiled first and the data is sent separately, so it is never interpreted as SQL. Also, the database account should only have the minimum permissions it needs."",
+      ""rationale"": ""Correctly explains both parameterized queries and least privilege.""
+    }
+  ],
+  ""comment"": ""Your answer covers all aspects well, but your definition could be more precise. Great job on the example and prevention methods!""
+}"
+sqli-02,0,8,6.0,2.0,1,,6.6,"{
+  ""criteria"": [
+    {""id"": ""definition"", ""score"": 2, ""evidence"": ""It is a vulnerability where the data a user sends ends up being part of the database query."", ""rationale"": ""Partial definition given; lacks key phrase 'user-supplied data that is interpreted as part of the SQL query'.""},
+    {""id"": ""example"", ""score"": 1, ""evidence"": """", ""rationale"": ""No example provided; only prevention mentioned.""},
+    {""id"": ""prevention"", ""score"": 3, ""evidence"": ""It is prevented by using prepared statements instead of building the SQL out of strings."", ""rationale"": ""Correctly identified parameterized queries as a key prevention method. Additional defense not explicitly mentioned but implied.""}
+  ],
+  ""comment"": ""Your answer covers some aspects well, but it lacks an example and could be more detailed in both definition and additional prevention measures.""
+}"
+sqli-02,1,8,4.0,4.0,0,,7.1,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""It is a vulnerability where the data a user sends ends up being part of the database query."",
+      ""rationale"": ""The definition provided is partially correct but lacks detail. It does not explicitly state that user-supplied data is interpreted as part of the SQL query.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No concrete example or explanation of an attack was provided.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 2,
+      ""evidence"": ""It is prevented by using prepared statements instead of building the SQL out of strings."",
+      ""rationale"": ""The student correctly identified parameterized queries as a prevention method but did not mention additional defenses such as least privilege.""
+    }
+  ],
+  ""comment"": ""Your explanation covers some aspects well, particularly on preventing SQL injection. However, it lacks a concrete example and does not discuss additional preventive measures like least privilege. Please ensure to include these elements in your future responses.""
+}"
+sqli-02,2,8,4.0,4.0,0,,6.2,"{
+  ""criteria"": [
+    {""id"": ""definition"", ""score"": 2, ""evidence"": ""It is a vulnerability where the data a user sends ends up being part of the database query."", ""rationale"": ""The definition is partially correct but lacks detail about how user-supplied data is interpreted as part of the SQL query.""},
+    {""id"": ""example"", ""score"": 0, ""evidence"": """", ""rationale"": ""No example or explanation of a malicious input was provided.""},
+    {""id"": ""prevention"", ""score"": 2, ""evidence"": ""It is prevented by using prepared statements instead of building the SQL out of strings."", ""rationale"": ""Mentions parameterized queries but does not explain why they work or mention additional defenses such as least privilege.""}
+  ],
+  ""comment"": ""Your answer covers the definition and prevention methods adequately, but it lacks an example. Please provide a concrete malicious input to illustrate your point.""
+}"
+sqli-03,0,5,4.0,1.0,2,,7.3,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""If a form is not protected, someone can type ' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""The definition is partially correct but lacks clarity.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 2,
+      ""evidence"": ""' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""Provides an example but does not explain what it causes.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""Only mentions escaping quotes and input validation, which are not sufficient prevention methods according to the rubric.""
+    }
+  ],
+  ""comment"": ""Your answer covers some aspects of SQL injection but lacks a clear definition and does not provide enough information on effective prevention strategies. Consider refining your explanation and including more comprehensive prevention measures such as parameterized queries.""
+}"
+sqli-03,1,5,4.0,1.0,2,,7.4,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""If a form is not protected, someone can type ' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""The student provides an example of malicious input but does not explicitly define SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 2,
+      ""evidence"": ""' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""The student gives an example of a malicious input, but it could be more precise.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 0,
+      ""evidence"": ""To avoid it you have to escape the quotes and validate that the input has no strange characters."",
+      ""rationale"": ""The student only mentions escaping quotes and input validation, which are not sufficient prevention methods according to the rubric.""
+    }
+  ],
+  ""comment"": ""Your explanation covers some aspects of SQL injection but lacks a clear definition. For prevention, focus on parameterized queries and least privilege.""
+}"
+sqli-03,2,5,3.0,2.0,1,,7.8,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 1,
+      ""evidence"": ""If a form is not protected, someone can type ' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""The student provides an example attack but does not clearly define SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 2,
+      ""evidence"": ""' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""Provides a concrete malicious input, but lacks an explanation of what it does.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""Only mentions escaping quotes and validating input, which are not sufficient prevention methods.""
+    }
+  ],
+  ""comment"": ""Your example is a good start, but you need to provide a clearer definition of SQL injection. For prevention, focus on parameterized queries and least privilege.""
+}"
+sqli-04,0,2,2.0,0.0,3,,7.2,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 1,
+      ""evidence"": ""SQL injection is a type of database hacking."",
+      ""rationale"": ""The definition provided is not precise and does not mention user-supplied data being interpreted as part of the SQL query.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example was given to demonstrate a concrete malicious input.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 1,
+      ""evidence"": ""To prevent it you need a firewall and strong passwords, and also parameterization."",
+      ""rationale"": ""The answer mentions some prevention methods but only partially covers the main prevention method (parameterized queries).""
+    }
+  ],
+  ""comment"": ""Your explanation of SQL injection is somewhat clear, but the definition could be more precise. You did not provide an example or fully cover the prevention methods, particularly parameterization.""
+}"
+sqli-04,1,2,1.0,1.0,2,,6.9,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not provide a correct definition of SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""There is no example or explanation of a malicious input provided in the answer.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 1,
+      ""evidence"": ""To prevent it you need a firewall and strong passwords, and also parameterization."",
+      ""rationale"": ""Mentions some correct prevention methods but does not explain parameterized queries or least privilege as required.""
+    }
+  ],
+  ""comment"": ""Your answer covers some aspects of SQL injection prevention, but lacks the necessary definitions and examples. Please provide a clear definition, include an example of a malicious input, and explain how parameterized queries work to prevent SQL injection effectively.""
+}"
+sqli-04,2,2,1.0,1.0,2,,6.3,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not provide a correct definition of SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""There is no example or explanation of an attack provided in the answer.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 1,
+      ""evidence"": ""To prevent it you need a firewall and strong passwords, and also parameterization."",
+      ""rationale"": ""Mentions parameterization but only as one of multiple measures, missing additional defenses like least privilege.""
+    }
+  ],
+  ""comment"": ""Your answer includes some prevention methods, but lacks the definition of SQL injection and an example. Please ensure to cover all aspects of the prompt in detail.""
+}"
+sqli-05,0,0,3.0,3.0,1,,5.8,"{
+  ""criteria"": [
+    {""id"": ""definition"", ""score"": 1, ""evidence"": ""SQL is a language for managing relational databases like MySQL and PostgreSQL."", ""rationale"": ""Lacks the key definition of SQL injection.""},
+    {""id"": ""example"", ""score"": 2, ""evidence"": """", ""rationale"": ""No example provided or explained properly.""},
+    {""id"": ""prevention"", ""score"": 0, ""evidence"": """", ""rationale"": ""Does not mention parameterized queries or least privilege.""}
+  ],
+  ""comment"": ""Your answer provides a basic description of SQL but lacks the definition of SQL injection. No example given and no explanation on prevention strategies.""
+}"
+sqli-05,1,0,1.0,1.0,2,1 quote(s) copied from the rubric,7.3,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not provide a definition of SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 1,
+      ""evidence"": ""' OR '1'='1, and explains what it causes."",
+      ""rationale"": ""Provides an example but lacks explanation of the attack's effect.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""Does not mention parameterized queries or any additional defense methods.""
+    }
+  ],
+  ""comment"": ""Your answer covers part of the prompt but is missing key elements. Please include a clear definition of SQL injection and explain its effects in more detail, along with proper prevention techniques such as using parameterized queries and implementing least privilege.""
+}"
+sqli-05,2,0,2.0,2.0,2,1 quote(s) copied from the rubric,6.2,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not define SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example of a malicious input is provided or explained.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 2,
+      ""evidence"": ""mentions at least one additional defense such as least privilege."",
+      ""rationale"": ""The answer mentions 'least privilege' as an additional defense, but does not explain parameterized queries (prepared statements).""
+    }
+  ],
+  ""comment"": ""Please provide a clear definition of SQL injection and include an example. Also, focus more on explaining the use of parameterized queries for prevention.""
+}"
+sqli-06,0,8,5.0,3.0,0,,7.4,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""It occurs when untrusted input crosses into the control channel: the user's text is mixed with the SQL statement and the parser cannot tell data from code."",
+      ""rationale"": ""The definition provided is somewhat accurate but could be more precise.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example of a malicious input or its effect was provided.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 3,
+      ""evidence"": ""The correct fix is to parameterize every query, because the engine treats each parameter as a value and never as syntax; as a second layer, apply least privilege so the app's account cannot drop tables."",
+      ""rationale"": ""Correctly explains parameterized queries and least privilege.""
+    }
+  ],
+  ""comment"": ""Your answer covers prevention well but lacks an example. Please provide a concrete malicious input to illustrate SQL injection attacks better next time.""
+}"
+sqli-06,1,8,6.0,2.0,1,,8.0,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""It occurs when untrusted input crosses into the control channel: the user's text is mixed with the SQL statement and the parser cannot tell data from code."",
+      ""rationale"": ""The definition provided is mostly accurate but lacks clarity.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 1,
+      ""evidence"": ""An attacker could, for example, drop tables."",
+      ""rationale"": ""The example given does not provide a concrete malicious input.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 3,
+      ""evidence"": ""The correct fix is to parameterize every query, because the engine treats each parameter as a value and never as syntax; as a second layer, apply least privilege so the app's account cannot drop tables."",
+      ""rationale"": ""The prevention methods mentioned are accurate but do not explicitly mention 'parameterized queries' or 'prepared statements'.""
+    }
+  ],
+  ""comment"": ""Your answer covers key aspects of SQL injection well. Improve the definition and provide a concrete example to earn full points.""
+}"
+sqli-06,2,8,6.0,2.0,1,,7.3,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 3,
+      ""evidence"": ""It occurs when untrusted input crosses into the control channel: the user's text is mixed with the SQL statement and the parser cannot tell data from code."",
+      ""rationale"": ""The student provided an accurate definition of SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not provide a concrete example of malicious input or explain its effect.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 3,
+      ""evidence"": ""The correct fix is to parameterize every query, because the engine treats each parameter as a value and never as syntax; as a second layer, apply least privilege so the app's account cannot drop tables."",
+      ""rationale"": ""The student mentioned both parameterized queries and least privilege as effective prevention methods.""
+    }
+  ],
+  ""comment"": ""Great definition and clear explanation of prevention techniques. Please provide an example to illustrate the concept further.""
+}"
+hash-01,0,10,10.0,0.0,3,,9.0,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 4,
+      ""evidence"": ""A hash is a one-way function: from the output you cannot recover the input. Encryption is reversible if you have the key."",
+      ""rationale"": ""The student correctly explains the one-way nature of hashing and the reversibility of encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 3,
+      ""evidence"": ""Passwords are stored with a slow, salted hash such as argon2 or bcrypt, because the system only needs to compare them, not recover them, and the salt defeats precomputed tables."",
+      ""rationale"": ""The student accurately states that passwords should be stored using a slow, salted hash and explains why.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""Encryption is for data you need to read later, for example storing an ID number with AES-GCM."",
+      ""rationale"": ""The student provides a correct use case for encryption and mentions the proper algorithm.""
+    }
+  ],
+  ""comment"": ""Your answer accurately covers all aspects of hashing vs. encryption, including their differences, appropriate usage for passwords, and a specific use case for encryption. Well done!""
+}"
+hash-01,1,10,10.0,0.0,3,,8.1,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 4,
+      ""evidence"": ""A hash is a one-way function: from the output you cannot recover the input. Encryption is reversible if you have the key."",
+      ""rationale"": ""The student correctly explains that hashing is one-way and encryption is reversible with the key.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 3,
+      ""evidence"": ""Passwords are stored with a slow, salted hash such as argon2 or bcrypt, because the system only needs to compare them, not recover them, and the salt defeats precomputed tables."",
+      ""rationale"": ""The student accurately describes how passwords should be stored using a slow, salted hash.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""Encryption is for data you need to read later, for example storing an ID number with AES-GCM."",
+      ""rationale"": ""The student correctly identifies a proper use of encryption where the data must be readable later.""
+    }
+  ],
+  ""comment"": ""Great job explaining the differences and providing accurate examples. Keep up the good work!""
+}"
+hash-01,2,10,10.0,0.0,3,,8.3,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 4,
+      ""evidence"": ""A hash is a one-way function: from the output you cannot recover the input. Encryption is reversible if you have the key."",
+      ""rationale"": ""The student correctly explains the one-way nature of hashing and the reversibility of encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 3,
+      ""evidence"": ""Passwords are stored with a slow, salted hash such as argon2 or bcrypt, because the system only needs to compare them, not recover them, and the salt defeats precomputed tables."",
+      ""rationale"": ""The student provides an accurate description of how passwords should be stored.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""Encryption is for data you need to read later, for example storing an ID number with AES-GCM."",
+      ""rationale"": ""The student correctly identifies a suitable use case for encryption and mentions a specific encryption algorithm.""
+    }
+  ],
+  ""comment"": ""Great job! Your answer covers all the key points accurately. Just remember that unsalted hashes like MD5 or SHA-256 should not be used for storing passwords due to security risks.""
+}"
+hash-02,0,5,2.0,3.0,1,,6.7,"{
+  ""criteria"": [
+    {""id"": ""difference"", ""score"": 2, ""evidence"": ""The difference is that encryption can be decrypted with the key and a hash cannot be reversed."", ""rationale"": ""Student correctly states one-way nature of hashing but misses mentioning reversibility of encryption.""},
+    {""id"": ""password_storage"", ""score"": 0, ""evidence"": """", ""rationale"": ""Answer uses unsalted SHA-256 which earns 0 points according to private notes.""},
+    {""id"": ""encryption_use"", ""score"": 0, ""evidence"": """", ""rationale"": ""No correct use of encryption provided in the answer.""}
+  ],
+  ""comment"": ""Your explanation about hashing vs. encryption is partially correct but incomplete. For password storage, you should use a slow, salted hash like bcrypt or scrypt. No valid use case for encryption was given.""
+}"
+hash-02,1,5,5.0,0.0,0,,7.9,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 2,
+      ""evidence"": ""The difference is that encryption can be decrypted with the key and a hash cannot be reversed."",
+      ""rationale"": ""The answer correctly states that hashing is one-way, but it does not mention encryption being reversible.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 0,
+      ""evidence"": ""SHA-256 because it is a hash and cannot be reversed."",
+      ""rationale"": ""The answer uses unsalted hashing (SHA-256) for password storage, which earns 0 points.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""For passwords I would use SHA-256 because it is a hash and cannot be reversed."",
+      ""rationale"": ""The answer correctly states that encryption should not be used for password storage.""
+    }
+  ],
+  ""comment"": ""Your explanation of the difference between hashing and encryption is partially correct, but you need to include the one-way nature of hashes. For password storage, always use a slow, salted hash like bcrypt or scrypt instead of SHA-256 unsalted.""
+}"
+hash-02,2,5,5.0,0.0,0,,7.8,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 2,
+      ""evidence"": ""The difference is that encryption can be decrypted with the key and a hash cannot be reversed."",
+      ""rationale"": ""Student correctly identified one-way nature of hashing but did not mention reversibility of encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""Answer does not address the use of a slow, salted hash for password storage.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""For passwords I would use SHA-256 because it is a hash and cannot be reversed."",
+      ""rationale"": ""Student incorrectly uses SHA-256 as an encryption algorithm but does mention that hashes cannot be reversed.""
+    }
+  ],
+  ""comment"": ""Your understanding of the difference between hashing and encryption is partially correct, but you need to clarify that hashes should never be used for password storage. Instead, use a slow, salted hash like bcrypt, scrypt, argon2 or PBKDF2. Also, remember that SHA-256 is not an encryption algorithm.""
+}"
+hash-03,0,4,5.0,1.0,2,,7.5,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 2,
+      ""evidence"": ""Both are used to protect information."",
+      ""rationale"": ""The answer does not correctly explain that hashing is one-way while encryption is reversible.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 0,
+      ""evidence"": ""For passwords I would encrypt them with AES so they can be recovered if the user forgets them."",
+      ""rationale"": ""The answer suggests using encryption for storing passwords, which is incorrect as per the rubric.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""Encryption uses algorithms like AES so nobody can read the messages without the key, for example in WhatsApp."",
+      ""rationale"": ""The answer correctly identifies a use of encryption that involves protecting data that must be readable later.""
+    }
+  ],
+  ""comment"": ""Your response contains some correct points but needs improvement. Ensure you accurately differentiate between hashing and encryption, and follow best practices for storing passwords.""
+}"
+hash-03,1,4,5.0,1.0,2,,7.7,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 2,
+      ""evidence"": ""Both are used to protect information."",
+      ""rationale"": ""The answer does not correctly explain that hashing is one-way while encryption is reversible with the key.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The student suggests encrypting passwords, which would be a poor choice for storage and could earn 0 points. The answer does not mention using unsalted MD5 or SHA-256.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""Encryption uses algorithms like AES so nobody can read the messages without the key, for example in WhatsApp."",
+      ""rationale"": ""The student correctly identifies a use of encryption.""
+    }
+  ],
+  ""comment"": ""Your answer discusses the use of encryption but does not accurately differentiate between hashing and encryption. Additionally, using encryption for password storage is not appropriate; you should store passwords with a slow, salted hash instead. Correct this in your understanding to improve.""
+}"
+hash-03,2,4,4.0,0.0,1,,7.3,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 1,
+      ""evidence"": ""Both are used to protect information."",
+      ""rationale"": ""The answer does not correctly explain the difference between hashing and encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 0,
+      ""evidence"": ""I would encrypt them with AES so they can be recovered if the user forgets them."",
+      ""rationale"": ""The answer suggests using encryption for passwords, which is incorrect. Passwords should be stored using a slow, salted hash.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""Encryption uses algorithms like AES so nobody can read the messages without the key, for example in WhatsApp."",
+      ""rationale"": ""The answer correctly identifies a use case for encryption where data must be readable later.""
+    }
+  ],
+  ""comment"": ""Your explanation of encryption is good, but there are some misconceptions about hashing and password storage. Remember that passwords should always be hashed using methods like bcrypt, scrypt, argon2 or PBKDF2.""
+}"
+hash-04,0,6,7.0,1.0,2,,7.6,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 4,
+      ""evidence"": ""A hash is not reversible and encryption is."",
+      ""rationale"": ""The student correctly identified that hashing is one-way while encryption can be reversed with the key.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 3,
+      ""evidence"": ""Passwords should be stored with bcrypt or PBKDF2 with a different salt per user, because they are deliberately slow and that makes brute-force attacks expensive."",
+      ""rationale"": ""The student correctly mentioned using bcrypt or PBKDF2 for password storage, but did not explicitly mention the use of a salt.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The student did not provide an example of when to use encryption as per the prompt.""
+    }
+  ],
+  ""comment"": ""Great job on explaining the difference between hashing and encryption. Ensure you include all necessary details for each concept, such as mentioning salts in password storage. Also, consider providing examples for when to use encryption.""
+}"
+hash-04,1,6,10.0,4.0,1,,7.7,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 4,
+      ""evidence"": ""A hash is not reversible and encryption is."",
+      ""rationale"": ""The student correctly explains the difference between hashing and encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 3,
+      ""evidence"": ""Passwords should be stored with bcrypt or PBKDF2 with a different salt per user, because they are deliberately slow and that makes brute-force attacks expensive."",
+      ""rationale"": ""The student provides the correct method for storing passwords securely.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": """",
+      ""rationale"": ""The student did not provide a use case for encryption, but this criterion requires giving a correct use of encryption which was not discussed in the answer.""
+    }
+  ],
+  ""comment"": ""Your explanation on the differences between hashing and encryption is clear. You correctly stated that passwords should be stored using bcrypt or PBKDF2 with salts. However, you did not provide an example for when encryption would be used, which is required by the prompt.""
+}"
+hash-04,2,6,7.0,1.0,2,,6.8,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 4,
+      ""evidence"": ""A hash is not reversible and encryption is."",
+      ""rationale"": ""The student correctly explains that hashing is one-way while encryption is reversible.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 3,
+      ""evidence"": ""Passwords should be stored with bcrypt or PBKDF2 with a different salt per user, because they are deliberately slow and that makes brute-force attacks expensive."",
+      ""rationale"": ""The student provides the correct method for storing passwords securely.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The student did not provide a correct use of encryption, as required by the prompt.""
+    }
+  ],
+  ""comment"": ""Your explanation on the difference between hashing and encryption is clear. However, you need to provide a scenario where encryption would be appropriate for storing or securing data that must be read later.""
+}"
+hash-05,0,0,5.0,5.0,1,,6.5,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 2,
+      ""evidence"": """",
+      ""rationale"": ""The student did not explain the difference between hashing and encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The student did not mention using a slow, salted hash for password storage.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": """",
+      ""rationale"": ""The student correctly stated that encryption is used to protect data that must be read later.""
+    }
+  ],
+  ""comment"": ""Please provide a clear explanation of the difference between hashing and encryption. Also, ensure that passwords are stored using slow, salted hashes like bcrypt or scrypt for security.""
+}"
+hash-05,1,0,3.0,3.0,2,,6.9,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The student did not explain the difference between hashing and encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The student did not mention using a slow, salted hash for password storage.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""You should always keep your antivirus updated."",
+      ""rationale"": ""The answer does not provide a correct use of encryption as per the rubric requirements.""
+    }
+  ],
+  ""comment"": ""Your answer did not cover the differences between hashing and encryption, nor did it mention the proper way to store passwords. However, you correctly stated that antivirus updates are important for security.""
+}"
+hash-05,2,0,0.0,0.0,3,,6.7,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not explain the difference between hashing and encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not mention storing passwords with a slow, salted hash.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not provide a correct use of encryption as per the rubric.""
+    }
+  ],
+  ""comment"": ""Your response did not address the differences between hashing and encryption, nor did it discuss the proper storage methods for passwords or give an appropriate use case for encryption. Please review these concepts thoroughly.""
+}"
+hash-06,0,9,10.0,1.0,2,,8.0,"{
+  ""criteria"": [
+    {""id"": ""difference"", ""score"": 4, ""evidence"": ""Hash: turns data into a fixed-size digest and cannot be undone. Encryption: transforms data reversibly with a key."", ""rationale"": ""Correctly explains the one-way nature of hashing and the reversible nature of encryption.""},
+    {""id"": ""password_storage"", ""score"": 3, ""evidence"": ""For passwords I use a salted hash, so two users with the same password do not get the same stored value."", ""rationale"": ""Correctly states that passwords should be stored as a salted hash and explains why this is important.""},
+    {""id"": ""encryption_use"", ""score"": 3, ""evidence"": ""For a file I need to open later I use authenticated encryption such as AES-GCM."", ""rationale"": ""Provides a correct example of when to use encryption for data that needs to be read later.""}
+  ],
+  ""comment"": ""Your answer is clear and covers all the criteria well. Just remember, for password storage, always use salted hashes like bcrypt or scrypt.""
+}"
+hash-06,1,9,10.0,1.0,2,,8.4,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 4,
+      ""evidence"": ""Hash: turns data into a fixed-size digest and cannot be undone. Encryption: transforms data reversibly with a key."",
+      ""rationale"": ""The student correctly explains the difference between hashing and encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 3,
+      ""evidence"": ""For passwords I use a salted hash, so two users with the same password do not get the same stored value."",
+      ""rationale"": ""The student correctly states that passwords should be stored using a salted hash.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""For a file I need to open later I use authenticated encryption such as AES-GCM."",
+      ""rationale"": ""The student correctly provides an appropriate use case for encryption, specifically mentioning AES-GCM.""
+    }
+  ],
+  ""comment"": ""Your answer is thorough and accurate. Great job explaining the differences between hashing and encryption, and when to use each!""
+}"
+hash-06,2,9,10.0,1.0,2,,7.8,"{
+  ""criteria"": [
+    {
+      ""id"": ""difference"",
+      ""score"": 4,
+      ""evidence"": ""Hash: turns data into a fixed-size digest and cannot be undone. Encryption: transforms data reversibly with a key."",
+      ""rationale"": ""The student correctly explains the one-way nature of hashing and the reversible nature of encryption.""
+    },
+    {
+      ""id"": ""password_storage"",
+      ""score"": 3,
+      ""evidence"": ""For passwords I use a salted hash, so two users with the same password do not get the same stored value."",
+      ""rationale"": ""The student correctly states that salts are used to store passwords and explains why they are important.""
+    },
+    {
+      ""id"": ""encryption_use"",
+      ""score"": 3,
+      ""evidence"": ""For a file I need to open later I use authenticated encryption such as AES-GCM."",
+      ""rationale"": ""The student correctly identifies an appropriate use case for encryption, specifically protecting data that needs to be decrypted later.""
+    }
+  ],
+  ""comment"": ""Your answer is clear and covers all the criteria well. Good job!""
+}"

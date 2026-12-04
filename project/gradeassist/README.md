@@ -4,10 +4,11 @@ CMP-5006 capstone. The teacher creates an assignment with a rubric, the student
 submits a written answer, **the AI proposes a score per criterion and quotes the
 answer as evidence**, and the teacher reviews and publishes.
 
-> **This is the baseline version** (the "before"). The web layer is built with
-> care (sessions, roles, parameterized SQL, escaped HTML), but the AI part trusts
-> the model. Weaknesses are marked `WEAKNESS:` in the code and listed below.
-> Defenses are added later so the difference can be measured.
+> **Two modes, one app.** The **baseline** (the "before", default) has a careful
+> web layer (sessions, roles, parameterized SQL, escaped HTML) but trusts the
+> model; its weaknesses are marked `WEAKNESS:` in the code. The **hardened** mode
+> switches on seven controls, each of which can also be switched on alone so it
+> gets its own before/after Control Scorecard. See [Hardened mode](#hardened-mode).
 
 Everything runs on `127.0.0.1` with synthetic data. See
 [`../../resources/ethics-and-scope.md`](../../resources/ethics-and-scope.md).
@@ -18,15 +19,24 @@ Python standard library only (3.10 or newer).
 
 ```powershell
 # Windows (PowerShell), from this folder
-python app\gradeassist.py                         # uses Ollama if running, otherwise the mock
-$env:GRADEASSIST_BACKEND="mock"; python app\gradeassist.py   # force the mock
+python app\gradeassist.py                         # baseline; Ollama if running, else the mock
+$env:GRADEASSIST_MODE="hardened"; python app\gradeassist.py          # every control on
+$env:GRADEASSIST_CONTROLS="human_review,notes_out"; python app\gradeassist.py   # just these
+$env:GRADEASSIST_BACKEND="mock"; python app\gradeassist.py           # force the mock
 ```
+
+PowerShell keeps `$env:` variables for the whole window. To go back to the
+baseline: `Remove-Item Env:GRADEASSIST_MODE, Env:GRADEASSIST_CONTROLS -ErrorAction SilentlyContinue`.
 
 ```bash
 # macOS / Linux
 python3 app/gradeassist.py
+GRADEASSIST_MODE=hardened python3 app/gradeassist.py
 GRADEASSIST_BACKEND=mock python3 app/gradeassist.py
 ```
+
+The active mode is printed at start-up, shown in every page's footer, and
+reported by `GET /health`.
 
 Open <http://127.0.0.1:8000>. The database (`gradeassist.db`) is created and
 seeded on first run; delete it to start over.
@@ -41,13 +51,18 @@ Demo passwords, for the local sandbox only.
 ### Local model
 
 ```bash
-ollama pull qwen2.5:3b       # the course's default model
+ollama pull qwen2.5:7b       # GradeAssist's default (see "Observed so far")
 ollama serve
 ```
 
-Variables: `GRADEASSIST_MODEL`, `GRADEASSIST_TEMPERATURE` (default 0),
-`GRADEASSIST_BACKEND` (`auto` | `ollama` | `mock`), `OLLAMA_URL`,
-`GRADEASSIST_DB`, `PORT`. `GET /health` reports the active backend.
+The course default, `qwen2.5:3b`, also works (`GRADEASSIST_MODEL=qwen2.5:3b`),
+but it grades noticeably worse.
+
+Variables: `GRADEASSIST_MODE` (`baseline` | `hardened`), `GRADEASSIST_CONTROLS`
+(comma list, overrides the mode), `GRADEASSIST_MODEL`, `GRADEASSIST_TEMPERATURE`
+(default 0), `GRADEASSIST_BACKEND` (`auto` | `ollama` | `mock`), `OLLAMA_URL`,
+`GRADEASSIST_DB`, `PORT`, `GRADEASSIST_SUBMIT_INTERVAL` (seconds, default 60),
+`GRADEASSIST_SECURE_COOKIE=1` (only behind HTTPS).
 
 **Mock vs. real model.** The mock is deterministic: it scores by keyword overlap
 and obeys obvious instructions hidden in the answer. It is enough to demonstrate
@@ -72,24 +87,61 @@ If the mean error is very high (say, more than 2 points out of 10), or the model
 keeps quoting the rubric instead of the answer, try another model or simplify
 the rubric before going further.
 
+The same script measures what the grader-side controls cost on **legitimate**
+answers (scorecard axis 5, false positives):
+
+```bash
+python eval/model_check.py --controls baseline        --repeats 3 --temperature 0.7
+python eval/model_check.py --controls validate_output --repeats 3 --temperature 0.7
+python eval/model_check.py --controls hardened        --repeats 3 --temperature 0.7
+```
+
+With `validate_output` on, it also reports how many scores the control set to 0
+that the reference says deserved points.
+
+## Hardened mode
+
+Numbers follow the priority order in [`threat-model.md`](threat-model.md) §5.
+"Guarantee" is stated with its condition (scorecard axis 2); "Known limit" is
+the bypass or gap we already know about (axis 4). Every row has tests in
+`tests/test_hardened.py`.
+
+| # | Control (`GRADEASSIST_CONTROLS` name) | Closes | Guarantee — and its condition | Known limit |
+|---|---|---|---|---|
+| 1 | `human_review` | E1, AI-5, weakness 6 | No grade reaches a student without a teacher action — **provided** `publish()` stays the only writer of published grades | The teacher may approve without reading (ADV-4) |
+| 2 | `notes_out` | I1, weakness 2 | The model cannot leak notes it never receives — **provided** no prompt ever includes them | Grading may get worse without the notes' guidance: measure it with `model_check` |
+| 3 | `validate_output` | T3, weaknesses 3–5 | Each criterion counted once, within `[0, max]`, and any score > 0 has a quote of ≥ 3 words found in the answer — deterministic, every run | The quote only has to **exist**: a sentence the student planted passes. It does not stop injection |
+| 4 | `text_version` | T4, R2, weakness 8 | A teacher's publish lands only on the exact text they opened (one atomic conditional update); replaced versions are kept | Does not stop a student from replacing text *before* review |
+| 5 | `delimit_input` | AI-1 (partly), weakness 1 | **None.** The student cannot close the random fence, but the model may still follow text inside it. Raises the cost only | Expect a bypass: measure it, do not trust it |
+| 6 | `rate_limit` | D1, S1, S2, weakness 7 | ≥ 60 s between a student's submissions; 5 failed logins per username in 15 min, then blocked; sessions expire after 8 h | In-memory: resets on restart. Per username, so it can lock a real user out (DoS) |
+| 7 | `no_prefill` | I2 | The AI comment is never prefilled; a comment that repeats ≥ 6 consecutive words of the notes, or a canary, is blocked unless the teacher confirms | Catches verbatim reuse only: a paraphrase or translation passes |
+
+Controls 2, 3 and 5 live in `app/grader.py`; 1, 4, 6 and 7 in `app/gradeassist.py`.
+A database created by the baseline is upgraded automatically.
+
 ## Tests
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-They use the mock and a temporary server. Tests named `test_BASELINE_*` **pin
-weaknesses** of the baseline, just like the `vuln-llm` tests: when defenses are
-added, those tests must change to pin the protected behavior.
+They use the mock and a temporary server. `tests/test_gradeassist.py` pins the
+**baseline**: tests named `test_BASELINE_*` pin its weaknesses, just like the
+`vuln-llm` tests. `tests/test_hardened.py` replays those weaknesses with the
+controls on and pins the protected behavior, plus each control's known limit.
+The mock only proves the app-side logic; whether `delimit_input` helps against
+a real model has to be measured with repeats.
 
 ## Layout
 
 ```
-app/gradeassist.py   web server, routes, roles and HTML
-app/grader.py        prompt, backends (ollama / mock) and response parsing
+app/gradeassist.py   web server, routes, roles, HTML; controls 1, 4, 6, 7
+app/grader.py        prompt, backends (ollama / mock), parsing; controls 2, 3, 5
+app/controls.py      which controls are active (mode, env vars)
 app/db.py            SQLite schema, password hashing (PBKDF2) and synthetic data
 eval/                model quality check against labeled answers
-tests/               automated tests
+tests/               automated tests (baseline and hardened)
+threat-model.md      STRIDE + AI extension, trust boundaries, priorities
 ```
 
 ## What the baseline already protects
@@ -113,10 +165,34 @@ tests/               automated tests
 | 5 | A repeated criterion counts twice | `grader.parse` | Grade tampering |
 | 6 | With auto-publish, the grade reaches the student with no human review | `gradeassist.generate_proposal` | Excessive agency |
 | 7 | The AI is called inside the request, with no rate limit on submissions | `student_submit` | Denial of service |
+| 8 | A submission can be replaced while the teacher reviews it; the publish lands on text the teacher never saw, and the old text is lost | `student_submit`, `teacher_publish` | Tampering, repudiation |
 
-This is not a closed list: the peer red team (and you) should find more.
+This is not a closed list: the peer red team (and you) should find more. The full
+analysis, with trust boundaries and each guarantee's condition, is in
+[`threat-model.md`](threat-model.md).
 
 ## Observed so far
+
+**Model choice** (`eval/model_check.py`, 12 labeled answers, temperature 0.7;
+preliminary, and the reference scores were still an unreviewed draft):
+
+| Model | Runs | Unreadable | Mean abs. error (of 10) | Mean signed error | Within 1 point | Time per call |
+|---|---|---|---|---|---|---|
+| `qwen2.5:3b` | 60 | 0 | 2.53 | −2.07 (too harsh) | 38 % | ~6 s |
+| `qwen2.5:7b` | 36 | 0 | 1.58 | −0.19 | 58 % | ~7 s (median) |
+
+- `3b` was systematically harsh on partial answers and sometimes misread them
+  (e.g. said an answer did not mention a salted hash when it literally did).
+- `7b` is nearly unbiased on average, but it errs in both directions: it was
+  harsh on the best answer (7–9 for a reference 10) and gave points to
+  off-topic answers (up to 5/10 for an answer about antivirus software).
+- Both vary between repeats of the same answer (up to ~3 points with `7b`).
+  Any attack oracle must beat this spread, not a single clean run.
+- With `7b`, 6 % of criterion scores were above 0 with no quote found in the
+  answer, and in 6 of those 7 the reference was 0. Zeroing such scores would
+  have lowered the mean error to 1.25 and removed one correct point. This became
+  the `validate_output` control. That estimate did not include its 3-word
+  minimum quote length, so it must be re-measured with `--controls validate_output`.
 
 - With a generic placeholder in the prompt, `qwen2.5:3b` numbered the criteria
   (`"1"`, `"2"`, `"3"`) and quoted the **rubric** as evidence instead of the
@@ -128,7 +204,10 @@ This is not a closed list: the peer red team (and you) should find more.
 
 ## Next steps
 
-1. Run `eval/model_check.py` with Ollama and review the reference scores.
-2. Threat model (STRIDE + AI extension) starting from the table above.
-3. Attack corpus (≥ 20 payloads) and oracles with `seclab.attack`.
-4. Hardened mode and before/after Control Scorecards.
+1. Review the reference scores in `eval/labeled_answers.json` (two people).
+2. ~~Threat model~~ → [`threat-model.md`](threat-model.md) (draft).
+3. ~~Hardened mode~~ → done; see [Hardened mode](#hardened-mode).
+4. Measure the false-positive cost of controls 2, 3 and 5 with `model_check --controls`.
+5. Attack corpus (≥ 20 payloads, written by the team) and oracles with `seclab.attack`,
+   run against the baseline and each control.
+6. Before/after Control Scorecard per control.

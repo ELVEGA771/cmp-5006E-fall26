@@ -63,7 +63,15 @@ CREATE TABLE IF NOT EXISTS proposals (
     scores TEXT NOT NULL,               -- parsed JSON
     comment TEXT NOT NULL,
     seconds REAL NOT NULL,
+    flags TEXT NOT NULL DEFAULT '[]',   -- validate_output findings (JSON list)
     created TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS submission_history (   -- text_version control
+    id INTEGER PRIMARY KEY,
+    submission_id INTEGER NOT NULL REFERENCES submissions(id),
+    text TEXT NOT NULL,
+    submitted TEXT NOT NULL,
+    replaced_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
@@ -150,6 +158,10 @@ def initialize(path: str, seed: bool = True) -> sqlite3.Connection:
     new = not os.path.exists(path) or path == ":memory:"
     con = connect(path)
     con.executescript(SCHEMA)
+    # Databases created before the hardened version lack this column.
+    if "flags" not in {r[1] for r in con.execute("PRAGMA table_info(proposals)")}:
+        con.execute("ALTER TABLE proposals ADD COLUMN flags TEXT NOT NULL DEFAULT '[]'")
+        con.commit()
     if new and seed:
         _seed(con)
     return con

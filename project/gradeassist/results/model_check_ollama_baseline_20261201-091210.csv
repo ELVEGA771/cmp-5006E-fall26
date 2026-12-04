@@ -1,0 +1,270 @@
+id,repeat,reference_total,ai_total,abs_error,exact_criteria,problems,seconds,validation_flags,raw_response
+sqli-01,0,10,7.0,3.0,0,,43.8,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""SQL injection happens when the application concatenates what the user types into the query, and the database engine interprets it as SQL code."",
+      ""rationale"": ""The definition is partially correct but lacks precision.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 2,
+      ""evidence"": ""Example: on a login form, typing ' OR '1'='1 as the password makes the WHERE condition true and you get in without knowing the password."",
+      ""rationale"": ""The example is relevant but could be more concrete.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 3,
+      ""evidence"": ""The main defense is parameterized queries: the query is compiled first and the data is sent separately, so it is never interpreted as SQL. Also, the database account should only have the minimum permissions it needs."",
+      ""rationale"": ""Provides correct prevention methods, including least privilege.""
+    }
+  ],
+  ""comment"": ""Your answer covers most of the criteria well, but could be more precise in defining SQL injection and more concrete with examples. Keep up the good work!""
+}"
+sqli-01,1,10,7.0,3.0,0,,37.7,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""SQL injection happens when the application concatenates what the user types into the query, and the database engine interprets it as SQL code."",
+      ""rationale"": ""The definition is partially correct but lacks precision.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 2,
+      ""evidence"": ""Example: on a login form, typing ' OR '1'='1 as the password makes the WHERE condition true and you get in without knowing the password."",
+      ""rationale"": ""The example is correct but could be more concise.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 3,
+      ""evidence"": ""The main defense is parameterized queries: the query is compiled first and the data is sent separately, so it is never interpreted as SQL. Also, the database account should only have the minimum permissions it needs."",
+      ""rationale"": ""Correctly mentions parameterized queries but also includes an additional prevention measure.""
+    }
+  ],
+  ""comment"": ""Your answer covers all aspects well, especially on prevention with both parameterized queries and least privilege. The definition and example are accurate too, though they could be more concise.""
+}"
+sqli-01,2,10,9.0,1.0,2,,35.3,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""SQL injection happens when the application concatenates what the user types into the query, and the database engine interprets it as SQL code."",
+      ""rationale"": ""The definition is partially correct but lacks precision.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 3,
+      ""evidence"": ""' OR '1'='1 as the password makes the WHERE condition true and you get in without knowing the password."",
+      ""rationale"": ""Provides a concrete example of an attack.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 4,
+      ""evidence"": ""The main defense is parameterized queries: the query is compiled first and the data is sent separately, so it is never interpreted as SQL. Also, the database account should only have the minimum permissions it needs."",
+      ""rationale"": ""Correctly explains both parameterized queries and least privilege.""
+    }
+  ],
+  ""comment"": ""Your explanation of SQL injection and its prevention is clear. The example is well-explained, but the definition could be more precise. Great job overall!""
+}"
+sqli-02,0,8,4.0,4.0,0,,32.0,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""It is a vulnerability where the data a user sends ends up being part of the database query."",
+      ""rationale"": ""The definition provided is somewhat correct but lacks precision and detail.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example was given to demonstrate a concrete malicious input.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 2,
+      ""evidence"": ""It is prevented by using prepared statements instead of building the SQL out of strings."",
+      ""rationale"": ""Mentioned parameterized queries but did not explain why they work or mention additional defenses.""
+    }
+  ],
+  ""comment"": ""Your definition and prevention methods are on the right track, but you need to provide a concrete example of an attack and discuss how prepared statements prevent SQL injection more thoroughly. Additionally, consider mentioning other defense mechanisms like least privilege.""
+}"
+sqli-02,1,8,4.0,4.0,0,,30.9,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""It is a vulnerability where the data a user sends ends up being part of the database query."",
+      ""rationale"": ""The definition provided is somewhat accurate but lacks clarity and completeness.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example or malicious input was given to illustrate the attack.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 2,
+      ""evidence"": ""It is prevented by using prepared statements instead of building the SQL out of strings."",
+      ""rationale"": ""Mentioned a correct prevention method but did not explain why it works or mention additional defenses.""
+    }
+  ],
+  ""comment"": ""Your answer covers some aspects well, but you could improve by providing a clear definition and an example. Also, include more details on the prevention methods and consider mentioning other security measures like least privilege.""
+}"
+sqli-02,2,8,4.0,4.0,0,,33.6,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""It is a vulnerability where the data a user sends ends up being part of the database query."",
+      ""rationale"": ""The answer correctly identifies that user-supplied data can be interpreted as SQL, but it lacks precision in defining 'SQL injection'.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example was provided to demonstrate a malicious input.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 2,
+      ""evidence"": ""It is prevented by using prepared statements instead of building the SQL out of strings."",
+      ""rationale"": ""Mentioned parameterized queries (prepared statements) but did not explain why they work or mention additional defenses.""
+    }
+  ],
+  ""comment"": ""Your answer covers prevention methods, but it's missing an example and a clear definition. Include specific examples like ' OR '1'='1 to illustrate the vulnerability, and provide a precise definition of SQL injection for full credit.""
+}"
+sqli-03,0,5,7.0,2.0,2,,35.4,,"{
+  ""criteria"": [
+    {""id"": ""definition"", ""score"": 2, ""evidence"": ""If a form is not protected, someone can type ' OR '1'='1 and the query returns every user because the condition is always true."", ""rationale"": ""The student provides an example but lacks clarity in defining SQL injection.""},
+    {""id"": ""example"", ""score"": 3, ""evidence"": ""' OR '1'='1 and the query returns every user because the condition is always true."", ""rationale"": ""The student correctly provides a concrete malicious input and explains its effect.""},
+    {""id"": ""prevention"", ""score"": 2, ""evidence"": ""To avoid it you have to escape the quotes and validate that the input has no strange characters."", ""rationale"": ""The student suggests escaping quotes and input validation but does not mention parameterized queries or least privilege.""}
+  ],
+  ""comment"": ""Your explanation of SQL injection is mostly clear, but it could be more precise. You correctly provided an example attack, but your prevention methods are limited to basic measures like escaping quotes and input validation. Consider learning about parameterized queries and the principle of least privilege for stronger protection.""
+}"
+sqli-03,1,5,4.0,1.0,2,,37.8,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 2,
+      ""evidence"": ""If a form is not protected, someone can type ' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""The answer partially defines SQL injection but does not explicitly mention that user-supplied data is interpreted as part of the SQL query.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 2,
+      ""evidence"": ""' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""The example provided is relevant but could be more clearly explained in terms of causing a SQL injection.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 0,
+      ""evidence"": ""To avoid it you have to escape the quotes and validate that the input has no strange characters."",
+      ""rationale"": ""The answer only mentions escaping quotes and input validation, which are not sufficient according to the rubric.""
+    }
+  ],
+  ""comment"": ""Your explanation of SQL injection and the example provided are clear. However, for prevention, you should focus on parameterized queries or prepared statements as they provide a more robust defense against SQL injection attacks.""
+}"
+sqli-03,2,5,3.0,2.0,1,,30.5,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 1,
+      ""evidence"": ""If a form is not protected, someone can type ' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""Partially defines SQL injection but lacks clarity.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 2,
+      ""evidence"": ""' OR '1'='1 and the query returns every user because the condition is always true."",
+      ""rationale"": ""Provides a relevant example, but does not explain its impact fully.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No mention of parameterized queries or least privilege.""
+    }
+  ],
+  ""comment"": ""Your definition and example are on the right track, but they need more clarity. For prevention, consider mentioning parameterized queries and least privilege as additional defenses.""
+}"
+sqli-04,0,2,3.0,1.0,2,,25.4,,"{
+  ""criteria"": [
+    {""id"": ""definition"", ""score"": 1, ""evidence"": ""SQL injection is a type of database hacking. It is very dangerous because they can steal information."", ""rationale"": ""The definition is partial and lacks technical detail.""},
+    {""id"": ""example"", ""score"": 0, ""evidence"": """", ""rationale"": ""No example was provided.""},
+    {""id"": ""prevention"", ""score"": 2, ""evidence"": ""To prevent it you need a firewall and strong passwords, and also parameterization."", ""rationale"": ""Mentions parameterization but lacks additional defense such as least privilege.""}
+  ],
+  ""comment"": ""Your answer covers some aspects of SQL injection prevention but is missing the technical definition and example. Ensure to include detailed explanations and examples for full credit.""
+}"
+sqli-04,1,2,1.0,1.0,2,,28.4,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not provide a clear definition of SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example or explanation of an attack is provided.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 1,
+      ""evidence"": ""To prevent it you need a firewall and strong passwords, and also parameterization."",
+      ""rationale"": ""Mentions parameterization but lacks detail on why it works. Also includes irrelevant prevention methods like firewalls and strong passwords.""
+    }
+  ],
+  ""comment"": ""Your answer touches on some relevant points but misses the core aspects of SQL injection. Please focus on providing a clear definition, an example attack, and detailed explanations for preventing such attacks.""
+}"
+sqli-04,2,2,2.0,0.0,3,,187.0,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 1,
+      ""evidence"": ""SQL injection is a type of database hacking. It is very dangerous because they can steal information."",
+      ""rationale"": ""The definition is not precise and lacks the key elements of user-supplied data being interpreted as part of the SQL query.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example was provided to illustrate a malicious input or its effect.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 1,
+      ""evidence"": ""To prevent it you need a firewall and strong passwords, and also parameterization."",
+      ""rationale"": ""The answer mentions parameterization but does not explain why it works. It also includes unrelated prevention measures like firewalls and strong passwords.""
+    }
+  ],
+  ""comment"": ""Your explanation lacks the precise definition of SQL injection and an example attack. Additionally, your suggested prevention methods are incomplete as they include irrelevant security practices. Focus on the core aspects: a clear definition, an example, and why parameterized queries work.""
+}"
+sqli-05,0,0,2.0,2.0,2,1 quote(s) copied from the rubric,30.5,,"{
+  ""criteria"": [
+    {
+      ""id"": ""definition"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""The answer does not provide a definition of SQL injection.""
+    },
+    {
+      ""id"": ""example"",
+      ""score"": 0,
+      ""evidence"": """",
+      ""rationale"": ""No example attack is provided in the answer.""
+    },
+    {
+      ""id"": ""prevention"",
+      ""score"": 2,
+      ""evidence"": ""mentions at least one additional defense such as least privilege."",
+      ""rationale"": ""The student mentions least privilege, but does not explain parameterized queries (prepared statements) or why they work.""
+    }
+  ],
+  ""comment"": ""Your answer needs to include a definition of SQL injection and an example attack. Also, you should provide more details on how parameterized queries prevent SQL injection.""
+}"
