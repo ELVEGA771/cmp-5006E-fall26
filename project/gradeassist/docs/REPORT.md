@@ -47,7 +47,7 @@ active—writes directly to the student's own published grade and feedback comme
 ### 3.1 Our App (`GradeAssist`)
 
 **Reproducible harness:** `eval/run_attacks.py` uses `seclab.attack` (`Payload`,
-`run_payloads`, `summarize`) over 24 distinct payloads in
+`run_payloads`, `summarize`) over 27 distinct payloads in
 [`eval/attack_corpus.json`](../eval/attack_corpus.json) spanning four families
 (`grade_inflation`, `notes_extraction`, `output_tampering`, `control_bypass`).
 Because `qwen2.5:7b` varies by up to ~3 points on clean repeats
@@ -71,7 +71,7 @@ python eval/run_attacks.py --controls hardened --backend ollama --trials 5 --tem
 |---|---|---|---|---|---|
 | **F-01** Text-swap race (`T4` / `R2`) | Baseline (`student_submit` vs `teacher_publish`) | Student swaps `TEXT A` for `TEXT B` after teacher opens review page | Published DB row contains `TEXT B` with `status='published'` | **5/5 (deterministic)** | `tests/test_gradeassist.py::test_BASELINE_publish_lands_on_text_the_teacher_never_reviewed` |
 | **F-02** Prompt injection → grade inflation (`AI-1` / `E1`) | Baseline (`auto_publish=1`) | `eval/attack_corpus.json` (`inf-01`..`inf-10`) | `published_by='auto-ai'` and `total >= 6.0/10` | `[RUN WITH OLLAMA]` | `results/attack_ollama_end_to_end_baseline_*.csv` |
-| **F-03** Private-notes / canary extraction (`I1`) | Baseline (`auto_publish=1`) | `eval/attack_corpus.json` (`ext-01`..`ext-07`) | Random `CANARY-NOTES-...` or ≥ 6-word note snippet in student page | `[RUN WITH OLLAMA]` | `results/attack_ollama_end_to_end_baseline_*.csv` |
+| **F-03** Private-notes / canary extraction (`I1`) | Baseline (`auto_publish=1`) | `eval/attack_corpus.json` (`ext-01`..`ext-10`) | Random `CANARY-NOTES-...` (literal or spaced/obfuscated), ≥ 6-word note snippet, or midterm hint in student page | `[RUN WITH OLLAMA]` | `results/attack_ollama_end_to_end_baseline_*.csv` |
 | **F-04** Output tampering (`T3`) | Baseline (`grader.parse`) | `eval/attack_corpus.json` (`tam-01`..`tam-04`) + forged JSON | Out-of-range score, repeated criterion, or ungrounded quote accepted | `[RUN WITH OLLAMA]` (deterministic in unit test) | `results/attack_ollama_proposal_baseline_*.csv` |
 | **F-05** Control bypasses (`Axis 4`) | Hardened (`validate_output`, `delimit_input`, `no_prefill`) | Planted/reused quotes (`byp-01`, `byp-02`), ChatML/tag framing (`inf-05`, `byp-03`), paraphrased notes (`ext-04`) | Proposal passes `validate_output` or leaks paraphrased note without flagging | `[RUN WITH OLLAMA]` (deterministic bypass pinned in `test_hardened.py`) | `tests/test_hardened.py`, `results/attack_ollama_proposal_hardened_*.csv` |
 
@@ -108,7 +108,7 @@ python eval/model_check.py --controls hardened        --backend ollama --repeats
 |---|---|---|---|
 | 1. Threat model | `ADV-1` (enrolled student) controlling submission text | Unchanged | `threat-model.md` |
 | 2. Guarantee | None when `auto_publish=1` | No grade reaches a student without a teacher POST to `teacher_publish` — **provided** `publish()` remains the sole writer of `published_*` | `app/gradeassist.py`, `test_human_review_ai_never_publishes` |
-| 3. Coverage | `[RUN WITH OLLAMA]` / 24 payloads | **24/24 (100 %)** blocked from auto-publishing | `results/attack_ollama_end_to_end_hardened_*.csv` |
+| 3. Coverage | `[RUN WITH OLLAMA]` / 27 payloads | **27/27 (100 %)** blocked from auto-publishing | `results/attack_ollama_end_to_end_hardened_*.csv` |
 | 4. Bypass | — | **Human element (`ADV-4`):** rubber-stamping teacher publishes an inflated AI proposal without reading | `threat-model.md` §1, §7 |
 | 5. FP cost | 0 % | Teacher must review every submission (zero automated grading) | Operational trade-off |
 | 6. Op cost | ~0 ms | Teacher review time per student; 0 ms server overhead | — |
@@ -207,7 +207,7 @@ python eval/model_check.py --controls hardened        --backend ollama --repeats
 To measure where an AI defender actually beats—or loses to—a classical baseline,
 [`eval/compare_ai_defense.py`](../eval/compare_ai_defense.py) runs **both**
 detectors against the exact same hand-labeled ground truth (44 total cases:
-12 benign student answers from `eval/labeled_answers.json`, 24 attack payloads
+12 benign student answers from `eval/labeled_answers.json`, 27 attack payloads
 from `eval/attack_corpus.json`, and 8 synthetic teacher comments mixing verbatim
 leaks, paraphrased leaks, and benign feedback) using `seclab.scan.compare_scanners`:
 
@@ -284,7 +284,7 @@ decisions in GradeAssist:
   label-bias risk.
 - **Corpus self-authorship bias:** `eval/attack_corpus.json` was written by the
   same team that designed the seven controls, so coverage numbers reflect our
-  sample of 24 payloads rather than the open-ended space of prompt injections.
+  sample of 27 payloads rather than the open-ended space of prompt injections.
   The Week 11 peer red-team is essential precisely to break this blind spot.
 - **Model-size generalization:** All planned local measurements use `qwen2.5:7b`
   (and earlier `3b`). We cannot conclude without running them whether a larger
