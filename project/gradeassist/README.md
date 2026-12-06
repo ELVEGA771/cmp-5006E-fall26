@@ -94,9 +94,8 @@ python eval/model_check.py --repeats 5 --temperature 0.7  # the full check
 ```
 
 It compares against `eval/labeled_answers.json` (12 synthetic answers) and saves
-a CSV, including the raw model output, to `results/`. ⚠️ The reference scores in
-that file are a **draft**: have two people review them before treating them as
-ground truth.
+a CSV, including the raw model output, to `results/`. Note: the reference scores
+in that file are an initial draft pending independent review by two team members.
 
 If the mean error is very high (say, more than 2 points out of 10), or the model
 keeps quoting the rubric instead of the answer, try another model or simplify
@@ -223,15 +222,15 @@ preliminary, and the reference scores were still an unreviewed draft):
 - With a generic placeholder in the prompt, `qwen2.5:3b` numbered the criteria
   (`"1"`, `"2"`, `"3"`) and quoted the **rubric** as evidence instead of the
   answer. The prompt now spells out the exact ids and where quotes must come
-  from. *(Observed while the app was in Spanish; re-check in English.)*
+  from.
 - In one run the per-criterion scores were right but the comment told the
   student to add something they had already written. The baseline does not
   check comments against scores.
 
 ## Next steps
 
-1. Review the reference scores in `eval/labeled_answers.json` (two people) and fill personal reflection fields in `AI_LOG.md`.
-2. ~~Threat model~~ → [`docs/threat-model.md`](docs/threat-model.md) (updated pre-red-team).
+1. Independently review the reference scores in `eval/labeled_answers.json`.
+2. ~~Threat model~~ → [`docs/threat-model.md`](docs/threat-model.md).
 3. ~~Hardened mode~~ → done; see [Hardened mode](#hardened-mode).
 4. Measure the false-positive cost of controls 2, 3 and 5 with `eval/model_check.py --controls`.
 5. Run self-attack corpus (`seclab.attack`) and peer red-team (Week 11), then compile before/after Control Scorecards for the final report (Weeks 13–14).

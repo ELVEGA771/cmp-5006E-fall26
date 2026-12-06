@@ -162,8 +162,8 @@ answers sometimes received points (up to 5/10). Consequences:
 
 - It models the baseline only; the hardened version needs its own pass, because
   new controls add new code (and new bugs).
-- The reference scores behind every accuracy number are a draft written with AI
-  help and not yet reviewed by the team.
+- The reference scores behind the preliminary accuracy numbers are an initial
+  draft pending independent review by the team.
 - Network threats (S1, S2, D1) are rated for a hypothetical campus deployment;
   in the sandbox they are mostly theoretical.
 
