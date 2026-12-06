@@ -17,6 +17,21 @@ Everything runs on `127.0.0.1` with synthetic data. See
 
 Python standard library only (3.10 or newer).
 
+> **New machine or peer red-team?** Follow [`QUICKSTART.md`](QUICKSTART.md)
+> (runs GradeAssist in **Docker** by default with Ollama `qwen2.5:7b`; pass
+> `--local` to run directly on host Python):
+>
+> ```powershell
+> .\quickstart.ps1 --setup-ollama
+> .\quickstart.ps1 --backend ollama --open
+> ```
+> ```bash
+> bash quickstart.sh --setup-ollama
+> bash quickstart.sh --backend ollama --open
+> ```
+
+Manual commands:
+
 ```powershell
 # Windows (PowerShell), from this folder
 python app\gradeassist.py                         # baseline; Ollama if running, else the mock

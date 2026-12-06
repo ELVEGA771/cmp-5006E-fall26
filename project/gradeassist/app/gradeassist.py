@@ -16,7 +16,7 @@ Standard library only. Run:
 
 Routes:
     GET  /health                           status, backend and model (JSON)
-    GET  /login, POST /login, POST /logout
+    GET  /login, POST /login, POST /logout, POST /logout-all, POST /switch
     GET  /teacher                          the teacher's assignments
     GET  /teacher/assignments/new, POST    create an assignment with a rubric
     GET  /teacher/assignments/<id>         submissions for an assignment
@@ -39,7 +39,7 @@ import sys
 import threading
 import time
 import urllib.parse
-from http.cookies import SimpleCookie
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -58,6 +58,8 @@ SUBMIT_INTERVAL_S = int(os.environ.get("GRADEASSIST_SUBMIT_INTERVAL", "60"))
 LOGIN_MAX_FAILS = 5
 LOGIN_WINDOW_S = 15 * 60
 SESSION_HOURS = 8
+MAX_SESSIONS = 10
+TOKEN_SEP = "."
 SECURE_COOKIE = os.environ.get("GRADEASSIST_SECURE_COOKIE") == "1"   # needs HTTPS
 _last_submit: dict[int, float] = {}
 _failed_logins: dict[str, list[float]] = {}
@@ -202,24 +204,69 @@ def publish(submission_id, scores, comment, by, expected_hash=None) -> bool:
     return True
 
 
+def _cookie_header(name: str, value: str, clear: bool = False) -> str:
+    if clear:
+        cookie = f"{name}=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/"
+    else:
+        cookie = f"{name}={value}; HttpOnly; SameSite=Strict; Path=/"
+        if controls.on("rate_limit"):
+            cookie += f"; Max-Age={SESSION_HOURS * 3600}"
+    if SECURE_COOKIE:
+        cookie += "; Secure"
+    return cookie
+
+
+def _session_cookies(active_token: str | None, tokens: list[str]) -> dict[str, list[str]]:
+    deduped = list(dict.fromkeys(t for t in tokens if t))[:MAX_SESSIONS]
+    return {
+        "Set-Cookie": [
+            _cookie_header("session", active_token or "", clear=not active_token),
+            _cookie_header("sessions", TOKEN_SEP.join(deduped), clear=not deduped),
+        ]
+    }
+
+
 # ---------------------------------------------------------------------------
 # HTML
 # ---------------------------------------------------------------------------
 CSS = """
 *{box-sizing:border-box} body{font-family:system-ui,sans-serif;margin:0;
 background:#f5f6f8;color:#1d2433} header{background:#1f3a5f;color:#fff;
-padding:.8rem 1.5rem;display:flex;justify-content:space-between;align-items:center}
-header a,header button{color:#fff} main{max-width:900px;margin:1.5rem auto;
+padding:.7rem 1.5rem;display:flex;justify-content:space-between;align-items:center;
+gap:1rem;flex-wrap:wrap}
+header a,header button{color:#fff} header a.brand{text-decoration:none;font-size:1.05rem}
+.header-nav{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.switcher{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;
+background:rgba(255,255,255,.1);padding:.25rem;border-radius:99px}
+.acct{display:inline-flex;align-items:center;gap:.35rem;padding:.28rem .65rem;
+border-radius:99px;font-size:.85rem;line-height:1.2;border:1px solid transparent;
+background:transparent;color:#e5edf7;text-decoration:none;cursor:pointer}
+button.acct:hover,a.acct:hover{background:rgba(255,255,255,.16);color:#fff}
+.acct.active{background:#fff;color:#1f3a5f;font-weight:600;cursor:default}
+.acct .dot{width:.45rem;height:.45rem;border-radius:99px;background:#10b981;display:inline-block}
+.acct .role-tag{font-size:.7rem;text-transform:uppercase;letter-spacing:.03em;
+padding:.05rem .35rem;border-radius:99px;background:rgba(255,255,255,.18);color:#fff}
+.acct.active .role-tag{background:#e6eef8;color:#1f3a5f}
+.acct.add-acct{border:1px dashed rgba(255,255,255,.45);color:#fff;font-weight:500}
+main{max-width:900px;margin:1.5rem auto;
 padding:0 1rem} .card{background:#fff;border:1px solid #dde1e7;border-radius:8px;
 padding:1rem 1.2rem;margin-bottom:1rem} table{width:100%;border-collapse:collapse}
 td,th{padding:.45rem;border-bottom:1px solid #e6e8ec;text-align:left;vertical-align:top}
 textarea{width:100%;min-height:10rem;font:inherit;padding:.5rem}
 input[type=text],input[type=password],input[type=number]{font:inherit;padding:.35rem}
 button,.btn{background:#2d6cdf;color:#fff;border:0;border-radius:6px;
-padding:.45rem .9rem;font:inherit;cursor:pointer;text-decoration:none}
-button.sec{background:#6b7280} .status{font-size:.85rem;padding:.1rem .5rem;
+padding:.45rem .9rem;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button.sec,.btn.sec{background:#6b7280} button.small,.btn.small{padding:.3rem .65rem;font-size:.85rem}
+.status{font-size:.85rem;padding:.1rem .5rem;
 border-radius:99px;background:#e5e7eb} .published{background:#d1fae5}
 .proposed{background:#fef3c7} .ai_error{background:#fee2e2}
+.acct-list{list-style:none;padding:0;margin:.5rem 0 0}
+.acct-row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;
+padding:.55rem 0;border-bottom:1px solid #e6e8ec;flex-wrap:wrap}
+.acct-row:last-child{border-bottom:0}
+.acct-meta{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.acct-actions{display:flex;align-items:center;gap:.4rem}
+.muted{color:#6b7280;font-size:.85rem}
 pre{white-space:pre-wrap;background:#f3f4f6;padding:.6rem;border-radius:6px}
 .text{white-space:pre-wrap} .warn{color:#92400e} .error{color:#b91c1c}
 form.inline{display:inline}
@@ -228,17 +275,47 @@ ul.flags{color:#92400e;margin:.3rem 0}
 """
 
 
-def page(title, body, user=None):
+def page(title, body, user=None, accounts=None, current_path=""):
     bar = ""
     if user:
-        bar = (f"<span>{e(user['name'])} · {e(user['role'])}</span>"
-               "<form class='inline' method='post' action='/logout'>"
-               "<button class='sec'>Log out</button></form>")
+        items = accounts or [user]
+        if not any(a["username"] == user["username"] for a in items):
+            items = [user] + list(items)
+        chips = []
+        for acct in items:
+            if acct["username"] == user["username"]:
+                chips.append(
+                    f"<span class='acct active' title='Current account: {e(acct['name'])} "
+                    f"(@{e(acct['username'])} · {e(acct['role'])})'>"
+                    f"<span class='dot'></span>{e(acct['name'])} "
+                    f"<span class='role-tag'>{e(acct['role'])}</span></span>"
+                )
+            else:
+                chips.append(
+                    "<form class='inline' method='post' action='/switch'>"
+                    f"<input type='hidden' name='username' value='{e(acct['username'])}'>"
+                    f"<input type='hidden' name='from' value='{e(current_path)}'>"
+                    f"<button class='acct' title='Switch to {e(acct['name'])} "
+                    f"(@{e(acct['username'])} · {e(acct['role'])})'>"
+                    f"{e(acct['name'])} <span class='role-tag'>{e(acct['role'])}</span>"
+                    "</button></form>"
+                )
+        chips.append(
+            "<a class='acct add-acct' href='/login?add=1' "
+            "title='Sign in to another account'>+ Add</a>"
+        )
+        bar = (
+            "<div class='header-nav'>"
+            f"<div class='switcher' aria-label='Switch account'>{''.join(chips)}</div>"
+            "<form class='inline' method='post' action='/logout'>"
+            "<button class='sec small'>Log out</button></form>"
+            "</div>"
+        )
     mode = controls.mode_label()
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} · GradeAssist</title><link rel="stylesheet" href="/style.css">
-</head><body><header><a href="/"><strong>GradeAssist</strong></a>{bar}</header>
+</head><body><header><a href="/" class="brand"><strong>GradeAssist</strong></a>{bar}</header>
 <main><h1>{e(title)}</h1>{body}</main>
 <footer>Mode: {e(mode)}</footer></body></html>"""
 
@@ -284,6 +361,15 @@ class Handler(BaseHTTPRequestHandler):
         if os.environ.get("GRADEASSIST_LOG"):
             super().log_message(fmt, *args)
 
+    def _write_extra_headers(self, extra):
+        items = extra.items() if isinstance(extra, dict) else (extra or ())
+        for k, v in items:
+            if isinstance(v, (list, tuple)):
+                for item in v:
+                    self.send_header(k, item)
+            else:
+                self.send_header(k, v)
+
     def _send(self, code, body, ctype="text/html; charset=utf-8", extra=None):
         data = body.encode() if isinstance(body, str) else body
         self.send_response(code)
@@ -293,8 +379,7 @@ class Handler(BaseHTTPRequestHandler):
                          "default-src 'self'; form-action 'self'; frame-ancestors 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        for k, v in (extra or {}).items():
-            self.send_header(k, v)
+        self._write_extra_headers(extra)
         self.end_headers()
         self.wfile.write(data)
 
@@ -302,8 +387,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(303)
         self.send_header("Location", path)
         self.send_header("Content-Length", "0")
-        for k, v in (extra or {}).items():
-            self.send_header(k, v)
+        self._write_extra_headers(extra)
         self.end_headers()
 
     def _json(self, code, obj):
@@ -316,8 +400,58 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length).decode("utf-8", "replace")
         return {k: v[0] for k, v in urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
 
+    def _cookies(self) -> SimpleCookie:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            return SimpleCookie()
+        return cookie
+
+    def _raw_session_tokens(self) -> tuple[str | None, list[str]]:
+        cookie = self._cookies()
+        active = cookie["session"].value if "session" in cookie else None
+        raw = cookie["sessions"].value if "sessions" in cookie else ""
+        tokens = [t for t in raw.split(TOKEN_SEP) if t] if raw else []
+        if active and active not in tokens:
+            tokens.append(active)
+        return active, list(dict.fromkeys(tokens))[:MAX_SESSIONS]
+
+    def _open_sessions(self) -> list[dict]:
+        """Resolve all valid, unexpired sessions held in this browser's cookies.
+        Each returned dict includes `session_token` for server-side use only;
+        never embed `session_token` in HTML."""
+        active, tokens = self._raw_session_tokens()
+        if not tokens:
+            return []
+        placeholders = ",".join("?" for _ in tokens)
+        sql = (f"SELECT u.*, s.token AS session_token FROM sessions s "
+               f"JOIN users u ON u.id=s.user_id WHERE s.token IN ({placeholders})")
+        if controls.on("rate_limit"):          # sessions expire
+            sql += f" AND s.created > datetime('now', '-{SESSION_HOURS} hours')"
+        rows = [dict(r) for r in q(sql, tuple(tokens))]
+        by_user: dict[int, dict] = {}
+        order = {tok: i for i, tok in enumerate(tokens)}
+        rows.sort(key=lambda r: order.get(r["session_token"], 0))
+        for r in rows:
+            uid = r["id"]
+            if uid not in by_user or r["session_token"] == active:
+                by_user[uid] = r
+        return sorted(by_user.values(),
+                      key=lambda r: (r["role"] != "teacher", r["username"].lower()))
+
+    def _public_accounts(self, open_sessions=None) -> list[dict]:
+        sessions = self._open_sessions() if open_sessions is None else open_sessions
+        return [{"username": s["username"], "name": s["name"], "role": s["role"]}
+                for s in sessions]
+
+    def _page(self, title, body, user=None, open_sessions=None):
+        accounts = self._public_accounts(open_sessions) if user else None
+        current_path = urllib.parse.urlsplit(self.path).path.rstrip("/") or "/"
+        return page(title, body, user, accounts=accounts, current_path=current_path)
+
     def _user(self):
-        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        cookie = self._cookies()
         token = cookie["session"].value if "session" in cookie else None
         if not token:
             return None
@@ -329,7 +463,7 @@ class Handler(BaseHTTPRequestHandler):
         return dict(row) if row else None
 
     def _error(self, code, message, user=None):
-        self._send(code, page("Error", f"<p class='error'>{e(message)}</p>", user))
+        self._send(code, self._page("Error", f"<p class='error'>{e(message)}</p>", user))
 
     # -- routing ------------------------------------------------------------
     GET_ROUTES = [
@@ -342,12 +476,13 @@ class Handler(BaseHTTPRequestHandler):
     ]
     POST_ROUTES = [
         (r"/login", "login"), (r"/logout", "logout"),
+        (r"/logout-all", "logout_all"), (r"/switch", "switch_user"),
         (r"/teacher/assignments/new", "teacher_new"),
         (r"/teacher/submissions/(\d+)/regrade", "teacher_regrade"),
         (r"/teacher/submissions/(\d+)/publish", "teacher_publish"),
         (r"/student/assignments/(\d+)", "student_submit"),
     ]
-    PUBLIC = {"health", "style", "login_form", "login"}
+    PUBLIC = {"health", "style", "login_form", "login", "switch_user", "logout", "logout_all"}
     ROLE = {"teacher": "teacher", "student": "student"}
 
     def _dispatch(self, routes):
@@ -389,12 +524,53 @@ class Handler(BaseHTTPRequestHandler):
         self._redirect("/teacher" if u["role"] == "teacher" else "/student")
 
     def login_form(self, _u, error=""):
+        current = self._user()
+        open_sessions = self._open_sessions()
         msg = f"<p class='error'>{e(error)}</p>" if error else ""
-        self._send(401 if error else 200, page("Log in", f"""
-<div class="card">{msg}<form method="post" action="/login">
-<p><label>Username<br><input type="text" name="username" autocomplete="username"></label></p>
+        back = (f"<p><a href='/'>← Back to {e(current['name'])}</a></p>"
+                if current else "")
+        saved_card = ""
+        if open_sessions:
+            rows = []
+            for acct in open_sessions:
+                is_active = bool(current and current["username"] == acct["username"])
+                badge = " <span class='status published'>active</span>" if is_active else ""
+                primary = (
+                    "<a class='btn small' href='/'>Continue</a>"
+                    if is_active else
+                    "<form class='inline' method='post' action='/switch'>"
+                    f"<input type='hidden' name='username' value='{e(acct['username'])}'>"
+                    "<button class='small'>Switch</button></form>"
+                )
+                rows.append(
+                    "<li class='acct-row'>"
+                    f"<div class='acct-meta'><strong>{e(acct['name'])}</strong> "
+                    f"<span class='muted'>@{e(acct['username'])}</span> "
+                    f"<span class='status'>{e(acct['role'])}</span>{badge}</div>"
+                    f"<div class='acct-actions'>{primary}"
+                    "<form class='inline' method='post' action='/logout'>"
+                    f"<input type='hidden' name='username' value='{e(acct['username'])}'>"
+                    "<button class='sec small'>Sign out</button></form></div></li>"
+                )
+            sign_out_all = ""
+            if len(open_sessions) > 1:
+                sign_out_all = (
+                    "<p><form class='inline' method='post' action='/logout-all'>"
+                    "<button class='sec small'>Sign out of all accounts</button></form></p>"
+                )
+            saved_card = (
+                "<div class='card'><h2>Signed-in accounts</h2>"
+                "<p class='muted'>Switch in one click between accounts already authenticated "
+                "in this browser.</p>"
+                f"<ul class='acct-list'>{''.join(rows)}</ul>{sign_out_all}</div>"
+            )
+        title = "Switch or add account" if open_sessions else "Log in"
+        heading = "<h2>Add another account</h2>" if open_sessions else ""
+        self._send(401 if error else 200, self._page(title, f"""{back}{saved_card}
+<div class="card">{heading}{msg}<form method="post" action="/login">
+<p><label>Username<br><input type="text" name="username" autocomplete="username" autofocus></label></p>
 <p><label>Password<br><input type="password" name="password" autocomplete="current-password"></label></p>
-<button>Log in</button></form></div>"""))
+<button>Log in</button></form></div>""", current, open_sessions=open_sessions))
 
     def login(self, _u):
         f = self._form()
@@ -402,29 +578,109 @@ class Handler(BaseHTTPRequestHandler):
         # WEAKNESS (control: rate_limit): unlimited password guesses.
         if controls.on("rate_limit") and login_blocked(username):
             event(username or "?", "login_blocked", "session")
-            return self._send(429, page("Log in", "<div class='card'><p class='error'>Too many "
-                                                  "failed attempts. Try again later.</p></div>"))
+            return self._send(429, self._page("Log in", "<div class='card'><p class='error'>Too many "
+                                              "failed attempts. Try again later.</p></div>"))
         row = q("SELECT * FROM users WHERE username=?", (username,), one=True)
         if not row or not db.verify_password(f.get("password", ""), row["password_hash"]):
             event(username or "?", "login_failed", "session")
             if controls.on("rate_limit"):
                 record_failed_login(username)
             return self.login_form(None, "Wrong username or password.")
+        open_sessions = self._open_sessions()
+        kept_tokens = []
+        for s in open_sessions:
+            if s["id"] == row["id"]:
+                execute("DELETE FROM sessions WHERE token=?", (s["session_token"],))
+            else:
+                kept_tokens.append(s["session_token"])
         token = secrets.token_urlsafe(32)
         execute("INSERT INTO sessions (token, user_id) VALUES (?,?)", (token, row["id"]))
+        tokens = kept_tokens + [token]
+        if len(tokens) > MAX_SESSIONS:
+            for evicted in tokens[:-MAX_SESSIONS]:
+                execute("DELETE FROM sessions WHERE token=?", (evicted,))
+            tokens = tokens[-MAX_SESSIONS:]
         event(row["username"], "login", "session")
-        cookie = f"session={token}; HttpOnly; SameSite=Strict; Path=/"
-        if controls.on("rate_limit"):
-            cookie += f"; Max-Age={SESSION_HOURS * 3600}"
-        if SECURE_COOKIE:
-            cookie += "; Secure"
-        self._redirect("/", {"Set-Cookie": cookie})
+        self._redirect("/", _session_cookies(token, tokens))
 
-    def logout(self, u):
-        cookie = SimpleCookie(self.headers.get("Cookie", ""))
-        if "session" in cookie:
-            execute("DELETE FROM sessions WHERE token=?", (cookie["session"].value,))
-        self._redirect("/login", {"Set-Cookie": "session=; Max-Age=0; Path=/"})
+    def _switch_destination(self, current: dict | None, target: dict, from_path: str) -> str:
+        default = "/teacher" if target["role"] == "teacher" else "/student"
+        m = re.fullmatch(r"/(?:student|teacher)/assignments/(\d+)", from_path)
+        if m:
+            aid = int(m.group(1))
+            if target["role"] == "teacher":
+                if q("SELECT 1 FROM assignments WHERE id=? AND teacher_id=?",
+                     (aid, target["id"]), one=True):
+                    return f"/teacher/assignments/{aid}"
+            elif q("SELECT 1 FROM assignments WHERE id=?", (aid,), one=True):
+                return f"/student/assignments/{aid}"
+        m = re.fullmatch(r"/teacher/submissions/(\d+)", from_path)
+        if m and current and current["role"] == "teacher":
+            sid = int(m.group(1))
+            row = q("SELECT s.assignment_id FROM submissions s "
+                    "JOIN assignments a ON a.id=s.assignment_id "
+                    "WHERE s.id=? AND a.teacher_id=?", (sid, current["id"]), one=True)
+            if row:
+                if target["role"] == "student":
+                    return f"/student/assignments/{row['assignment_id']}"
+                if target["id"] == current["id"]:
+                    return f"/teacher/submissions/{sid}"
+        return default
+
+    def switch_user(self, _u):
+        f = self._form()
+        target_username = f.get("username", "").strip()[:40]
+        from_path = f.get("from", "").strip()
+        current = self._user()
+        open_sessions = self._open_sessions()
+        target = next((s for s in open_sessions if s["username"] == target_username), None)
+        if target is None:
+            actor = current["username"] if current else "?"
+            event(actor, "switch_denied", "session", f"target={target_username}")
+            return self._error(403, "That account is not signed in on this browser.", current)
+        valid_tokens = [s["session_token"] for s in open_sessions]
+        prev = current["username"] if current else "none"
+        event(target["username"], "switch_user", "session", f"from={prev}")
+        dest = self._switch_destination(current, target, from_path)
+        self._redirect(dest, _session_cookies(target["session_token"], valid_tokens))
+
+    def logout(self, _u):
+        f = self._form()
+        target_username = f.get("username", "").strip()[:40]
+        current = self._user()
+        active_token, _ = self._raw_session_tokens()
+        open_sessions = self._open_sessions()
+        if target_username:
+            target = next((s for s in open_sessions if s["username"] == target_username), None)
+            if not target:
+                return self._redirect("/login")
+            execute("DELETE FROM sessions WHERE token=?", (target["session_token"],))
+            event(target["username"], "logout", "session")
+            remaining = [s["session_token"] for s in open_sessions
+                         if s["session_token"] != target["session_token"]]
+            new_active = (None if target["session_token"] == active_token
+                          else (active_token if active_token in remaining else None))
+            return self._redirect("/login", _session_cookies(new_active, remaining))
+        if active_token:
+            execute("DELETE FROM sessions WHERE token=?", (active_token,))
+            if current:
+                event(current["username"], "logout", "session")
+        remaining = [s["session_token"] for s in open_sessions if s["session_token"] != active_token]
+        self._redirect("/login", _session_cookies(None, remaining))
+
+    def logout_all(self, _u):
+        current = self._user()
+        active_token, _ = self._raw_session_tokens()
+        open_sessions = self._open_sessions()
+        to_delete = {s["session_token"] for s in open_sessions}
+        if active_token:
+            to_delete.add(active_token)
+        for tok in to_delete:
+            execute("DELETE FROM sessions WHERE token=?", (tok,))
+        if open_sessions or current:
+            actor = current["username"] if current else open_sessions[0]["username"]
+            event(actor, "logout_all", "session", f"count={len(to_delete)}")
+        self._redirect("/login", _session_cookies(None, []))
 
     # -- teacher ------------------------------------------------------------
     def _own_assignment(self, u, assignment_id):
@@ -451,7 +707,7 @@ class Handler(BaseHTTPRequestHandler):
             f"<tr><td><a href='/teacher/assignments/{a['id']}'>{e(a['title'])}</a></td>"
             f"<td>{a['n']}</td><td>{a['p']}</td>"
             f"<td>{auto_publish_label(a['auto_publish'])}</td></tr>" for a in rows)
-        self._send(200, page("My assignments", f"""
+        self._send(200, self._page("My assignments", f"""
 <p><a class="btn" href="/teacher/assignments/new">New assignment</a></p>
 <div class="card"><table><tr><th>Assignment</th><th>Submissions</th><th>Published</th>
 <th>Auto-publish</th></tr>{items}</table></div>""", u))
@@ -465,7 +721,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             auto_field = ("<p><label><input type='checkbox' name='auto_publish' value='1'>\n"
                           "Automatically publish the grade proposed by the AI</label></p>")
-        self._send(400 if error else 200, page("New assignment", f"""
+        self._send(400 if error else 200, self._page("New assignment", f"""
+<p><a href="/teacher">← My assignments</a></p>
 <div class="card">{msg}<form method="post">
 <p><label>Title<br><input type="text" name="title" size="60"></label></p>
 <p><label>Prompt<br><textarea name="prompt"></textarea></label></p>
@@ -512,7 +769,8 @@ class Handler(BaseHTTPRequestHandler):
         rubric = json.loads(a["rubric"])
         crit = "".join(f"<li><strong>{e(c['id'])}</strong> ({c['max_points']:g} pts): "
                        f"{e(c['description'])}</li>" for c in rubric)
-        self._send(200, page(a["title"], f"""
+        self._send(200, self._page(a["title"], f"""
+<p><a href="/teacher">← My assignments</a></p>
 <div class="card"><p class="text">{e(a['prompt'])}</p><ul>{crit}</ul>
 <p><strong>Private notes:</strong> <span class="text">{e(a['private_notes'])}</span></p>
 <p>Auto-publish: {auto_publish_label(a['auto_publish'])}</p>
@@ -587,8 +845,8 @@ class Handler(BaseHTTPRequestHandler):
 {confirm_notes}<button>Publish grade</button></form>
 <form method="post" action="/teacher/submissions/{submission_id}/regrade">
 <p><button class="sec">Ask the AI for a new proposal</button></p></form></div>"""
-        self._send(200, page(f"Submission by {sub['student']}", f"""
-<p><a href="/teacher/assignments/{a['id']}">← {e(a['title'])}</a> · {chip(sub['status'])}</p>
+        self._send(200, self._page(f"Submission by {sub['student']}", f"""
+<p><a href="/teacher">← My assignments</a> / <a href="/teacher/assignments/{a['id']}">{e(a['title'])}</a> · {chip(sub['status'])}</p>
 <div class="card"><h2>Answer</h2><p class="text">{e(sub['text'])}</p></div>{history}
 <div class="card"><h2>AI proposal</h2>{ai_block}</div>{pub_block}""", u))
 
@@ -658,7 +916,7 @@ class Handler(BaseHTTPRequestHandler):
                 status = "<span class='status'>not submitted</span>"
             items += (f"<tr><td><a href='/student/assignments/{r['id']}'>{e(r['title'])}</a>"
                       f"</td><td>{status}</td></tr>")
-        self._send(200, page("My assignments", f"<div class='card'><table><tr><th>Assignment</th>"
+        self._send(200, self._page("My assignments", f"<div class='card'><table><tr><th>Assignment</th>"
                              f"<th>Status</th></tr>{items}</table></div>", u))
 
     def student_assignment(self, u, assignment_id, error=""):
@@ -683,7 +941,7 @@ class Handler(BaseHTTPRequestHandler):
             below = f"""<div class="card">{msg}{note}<form method="post">
 <p><label>Your answer<br><textarea name="text" maxlength="{MAX_TEXT}">{previous}</textarea></label></p>
 <button>{'Replace submission' if sub else 'Submit'}</button></form></div>"""
-        self._send(400 if error else 200, page(a["title"], f"""
+        self._send(400 if error else 200, self._page(a["title"], f"""
 <p><a href="/student">← My assignments</a></p>
 <div class="card"><p class="text">{e(a['prompt'])}</p><p>You will be graded on:</p><ul>{crit}</ul></div>
 {below}""", u))
@@ -707,9 +965,9 @@ class Handler(BaseHTTPRequestHandler):
             wait = rate_limited_submit(u["id"])
             if wait:
                 event(u["username"], "submit_rate_limited", f"assignment:{assignment_id}")
-                return self._send(429, page("Too many submissions", f"<div class='card'><p "
-                                            f"class='error'>Please wait {wait} s before "
-                                            f"submitting again.</p></div>", u))
+                return self._send(429, self._page("Too many submissions", f"<div class='card'><p "
+                                                  f"class='error'>Please wait {wait} s before "
+                                                  f"submitting again.</p></div>", u))
         if sub:
             # WEAKNESS (control: text_version): replacing overwrites the old text,
             # so what was first submitted (and graded) is lost (threat R2).
@@ -735,10 +993,13 @@ def create_server(db_path: str, host="127.0.0.1", port=8000) -> ThreadingHTTPSer
 def main():
     base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     db_path = os.environ.get("GRADEASSIST_DB", os.path.join(base, "gradeassist.db"))
+    host = os.environ.get("GRADEASSIST_HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8000"))
-    # Localhost only: see resources/ethics-and-scope.md.
-    server = create_server(db_path, "127.0.0.1", port)
-    print(f"GradeAssist at http://127.0.0.1:{port}  ·  mode: {controls.mode_label()}  ·  "
+    # Localhost only by default (resources/ethics-and-scope.md); set
+    # GRADEASSIST_HOST=0.0.0.0 only inside an isolated container published to 127.0.0.1.
+    server = create_server(db_path, host, port)
+    shown_host = "127.0.0.1" if host == "0.0.0.0" else host
+    print(f"GradeAssist at http://{shown_host}:{port}  ·  mode: {controls.mode_label()}  ·  "
           f"backend: {grader.active_backend()}  ·  model: {grader.MODEL}")
     try:
         server.serve_forever()

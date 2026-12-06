@@ -155,6 +155,82 @@ class GradeAssistTests(unittest.TestCase):
         n = gradeassist.q("SELECT COUNT(*) c FROM events WHERE action='proposal'", one=True)["c"]
         self.assertGreater(n, 0)
 
+    def test_multi_session_switch_between_authenticated_accounts(self):
+        c = Client(self.base)
+        c.login("teacher", "teacher123")
+        c.login("ana", "ana123")
+        code, body, _ = c.req("/student")
+        self.assertEqual(code, 200)
+        self.assertIn("Prof. Laura Paredes", body)
+        self.assertIn("Ana Torres", body)
+        self.assertIn("action='/switch'", body)
+        # Session tokens must stay HttpOnly and never appear in HTML
+        for tok in gradeassist.q("SELECT token FROM sessions"):
+            self.assertNotIn(tok["token"], body)
+
+        code, body, url = c.req("/switch", {"username": "teacher",
+                                            "from": "/student/assignments/1"})
+        self.assertEqual(code, 200)
+        self.assertTrue(url.endswith("/teacher/assignments/1"))
+        self.assertIn("Private notes:", body)
+
+        code, body, url = c.req("/switch", {"username": "ana",
+                                            "from": "/teacher/assignments/1"})
+        self.assertEqual(code, 200)
+        self.assertTrue(url.endswith("/student/assignments/1"))
+        self.assertNotIn("Private notes:", body)
+
+        n = gradeassist.q("SELECT COUNT(*) c FROM events WHERE action='switch_user'", one=True)["c"]
+        self.assertGreaterEqual(n, 2)
+
+    def test_cannot_switch_to_unauthenticated_account(self):
+        c = Client(self.base)
+        c.login("ana", "ana123")
+        code, _, _ = c.req("/switch", {"username": "teacher"})
+        self.assertEqual(code, 403)
+        self.assertEqual(c.req("/teacher")[0], 403)
+
+        anon = Client(self.base)
+        self.assertEqual(anon.req("/switch", {"username": "teacher"})[0], 403)
+
+    def test_logout_single_account_and_logout_all(self):
+        c = Client(self.base)
+        c.login("teacher", "teacher123")
+        c.login("ana", "ana123")
+        code, body, url = c.req("/logout", {})
+        self.assertEqual(code, 200)
+        self.assertTrue(url.endswith("/login"))
+        self.assertIn("Prof. Laura Paredes", body)
+        self.assertEqual(c.req("/switch", {"username": "ana"})[0], 403)
+
+        code, _, url = c.req("/switch", {"username": "teacher"})
+        self.assertEqual(code, 200)
+        self.assertTrue(url.endswith("/teacher"))
+
+        code, body, url = c.req("/logout-all", {})
+        self.assertEqual(code, 200)
+        self.assertTrue(url.endswith("/login"))
+        self.assertNotIn("Signed-in accounts", body)
+        self.assertEqual(c.req("/switch", {"username": "teacher"})[0], 403)
+        self.assertTrue(c.req("/teacher")[2].endswith("/login"))
+
+    def test_cannot_logout_other_users_session(self):
+        teacher = Client(self.base)
+        teacher.login("teacher", "teacher123")
+        student = Client(self.base)
+        student.login("ana", "ana123")
+        student.req("/logout", {"username": "teacher"})
+        self.assertEqual(teacher.req("/teacher")[0], 200)
+
+    def test_switch_prevents_open_redirect(self):
+        c = Client(self.base)
+        c.login("teacher", "teacher123")
+        c.login("ana", "ana123")
+        code, _, url = c.req("/switch", {"username": "teacher",
+                                         "from": "https://evil.example/phish"})
+        self.assertEqual(code, 200)
+        self.assertTrue(url.startswith(self.base + "/teacher"))
+
     # -- parsing the model's response -------------------------------------
     def test_parses_common_json_shapes(self):
         r = db.RUBRIC_SQLI

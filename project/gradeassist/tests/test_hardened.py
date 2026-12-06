@@ -236,6 +236,18 @@ class HardenedTests(unittest.TestCase):
         _, _, url = c.req("/student")
         self.assertTrue(url.endswith("/login"))
 
+    def test_rate_limit_expired_secondary_session_cannot_be_switched_to(self):
+        c = Client(self.base)
+        c.login("teacher", "teacher123")
+        c.login("ana", "ana123")
+        gradeassist.execute(
+            "UPDATE sessions SET created=datetime('now', '-9 hours') "
+            "WHERE user_id=(SELECT id FROM users WHERE username='teacher')")
+        code, body, _ = c.req("/student")
+        self.assertEqual(code, 200)
+        self.assertNotIn("Prof. Laura Paredes", body)
+        self.assertEqual(c.req("/switch", {"username": "teacher"})[0], 403)
+
     # -- 7 · no_prefill ---------------------------------------------------
     def test_no_prefill_comment_box_is_empty(self):
         username, c = self.new_student()

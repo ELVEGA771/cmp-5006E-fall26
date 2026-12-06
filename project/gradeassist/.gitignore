@@ -1,3 +1,4 @@
 *.db
 __pycache__/
 .llm_cache/
+!.dockerignore

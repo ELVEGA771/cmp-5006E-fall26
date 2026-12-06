@@ -1,0 +1,33 @@
+services:
+  gradeassist:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      # Localhost-only on the host machine (resources/ethics-and-scope.md)
+      - "127.0.0.1:${PORT:-8000}:8000"
+    environment:
+      - GRADEASSIST_MODE=${GRADEASSIST_MODE:-baseline}
+      - GRADEASSIST_CONTROLS
+      - GRADEASSIST_BACKEND=${GRADEASSIST_BACKEND:-auto}
+      - GRADEASSIST_MODEL=${GRADEASSIST_MODEL:-qwen2.5:7b}
+      - GRADEASSIST_TEMPERATURE=${GRADEASSIST_TEMPERATURE:-0}
+      - OLLAMA_URL=${OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - gradeassist_data:/data
+
+  # Optional: run `docker compose --profile ollama up --build` if you do not have
+  # Ollama installed on the host machine (set OLLAMA_URL=http://ollama:11434).
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  gradeassist_data:
+  ollama_data:
