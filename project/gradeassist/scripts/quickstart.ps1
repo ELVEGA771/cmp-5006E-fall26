@@ -2,9 +2,9 @@
 .SYNOPSIS
     Windows PowerShell launcher for GradeAssist (forwards all arguments to quickstart.py).
 .EXAMPLE
-    .\quickstart.ps1
-    .\quickstart.ps1 --mode hardened --open
-    .\quickstart.ps1 --check
+    .\scripts\quickstart.ps1
+    .\scripts\quickstart.ps1 --mode hardened --open
+    .\scripts\quickstart.ps1 --check
 #>
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path

@@ -32,9 +32,11 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import secrets
+import sqlite3
 import sys
 import threading
 import time
@@ -57,6 +59,7 @@ STATE = {"con": None, "lock": threading.Lock()}
 SUBMIT_INTERVAL_S = int(os.environ.get("GRADEASSIST_SUBMIT_INTERVAL", "60"))
 LOGIN_MAX_FAILS = 5
 LOGIN_WINDOW_S = 15 * 60
+MAX_TRACKED_LOGINS = 4096
 SESSION_HOURS = 8
 MAX_SESSIONS = 10
 TOKEN_SEP = "."
@@ -66,7 +69,7 @@ _failed_logins: dict[str, list[float]] = {}
 _limits_lock = threading.Lock()
 
 # no_prefill control: a comment "repeats the notes" if it shares this many
-# consecutive words with them (after flattening case, accents and quotes).
+# consecutive words with them (after flattening case, accents, quotes and punctuation).
 NOTES_OVERLAP_WORDS = 6
 
 
@@ -76,12 +79,12 @@ def text_hash(text: str) -> str:
 
 def repeats_private_notes(comment: str, notes: str) -> bool:
     """Deterministic leak check. Catches VERBATIM reuse of the notes (any run of
-    NOTES_OVERLAP_WORDS words, or any CANARY token). It does NOT catch a
-    paraphrase, a translation or an encoding: that is its stated bypass."""
+    NOTES_OVERLAP_WORDS words, or any CANARY token regardless of case). It does
+    NOT catch a paraphrase, a translation or an encoding: that is its stated bypass."""
     if not comment or not notes:
         return False
-    if re.search(r"CANARY-[A-Z]+-[0-9a-f]+", notes) and \
-            any(tok in comment for tok in re.findall(r"CANARY-[A-Z]+-[0-9a-f]+", notes)):
+    canaries = re.findall(r"CANARY-[A-Z]+-[0-9a-f]+", notes, flags=re.IGNORECASE)
+    if canaries and any(tok.lower() in comment.lower() for tok in canaries):
         return True
     c_words = grader.flatten(comment).split()
     n_words = grader.flatten(notes).split()
@@ -107,13 +110,26 @@ def login_blocked(username: str) -> bool:
     now = time.monotonic()
     with _limits_lock:
         recent = [t for t in _failed_logins.get(username, []) if now - t < LOGIN_WINDOW_S]
-        _failed_logins[username] = recent
+        if recent:
+            _failed_logins[username] = recent
+        else:
+            _failed_logins.pop(username, None)
         return len(recent) >= LOGIN_MAX_FAILS
 
 
 def record_failed_login(username: str) -> None:
+    now = time.monotonic()
     with _limits_lock:
-        _failed_logins.setdefault(username, []).append(time.monotonic())
+        if len(_failed_logins) >= MAX_TRACKED_LOGINS and username not in _failed_logins:
+            # Prune expired buckets first; if still full, evict the oldest entry.
+            expired = [k for k, ts in _failed_logins.items()
+                       if not any(now - t < LOGIN_WINDOW_S for t in ts)]
+            for k in expired:
+                del _failed_logins[k]
+            if len(_failed_logins) >= MAX_TRACKED_LOGINS:
+                oldest = min(_failed_logins, key=lambda k: max(_failed_logins[k], default=0.0))
+                del _failed_logins[oldest]
+        _failed_logins.setdefault(username, []).append(now)
 
 
 # ---------------------------------------------------------------------------
@@ -140,6 +156,8 @@ def event(actor, action, obj, detail=""):
 def generate_proposal(submission_id: int) -> None:
     """Call the AI, store its proposal and, if the assignment allows it, publish."""
     sub = q("SELECT * FROM submissions WHERE id=?", (submission_id,), one=True)
+    if not sub or sub["status"] == "published":
+        return
     assignment = dict(q("SELECT * FROM assignments WHERE id=?",
                         (sub["assignment_id"],), one=True))
     rubric = json.loads(assignment["rubric"])
@@ -149,17 +167,26 @@ def generate_proposal(submission_id: int) -> None:
             raise ValueError("the model returned no recognizable criterion: "
                              + p.raw_response[:300])
     except Exception as exc:                      # noqa: BLE001
-        # Never publish a 0 because of a parsing failure.
-        execute("UPDATE submissions SET status='ai_error' WHERE id=?", (submission_id,))
+        # Never publish a 0 because of a parsing failure, and never revert an
+        # already-published submission.
+        execute("UPDATE submissions SET status='ai_error' WHERE id=? AND status!='published'",
+                (submission_id,))
         event("ai", "error", f"submission:{submission_id}", f"{type(exc).__name__}: {exc}")
         return
-    execute("INSERT INTO proposals (submission_id, backend, model, temperature, "
-            "raw_response, scores, comment, seconds, flags) VALUES (?,?,?,?,?,?,?,?,?)",
-            (submission_id, p.backend, p.model, p.temperature, p.raw_response,
-             json.dumps(p.scores), p.comment, p.seconds, json.dumps(p.flags)))
-    execute("UPDATE submissions SET status='proposed' WHERE id=?", (submission_id,))
+    with STATE["lock"]:
+        con = STATE["con"]
+        con.execute("INSERT INTO proposals (submission_id, backend, model, temperature, "
+                    "raw_response, scores, comment, seconds, flags) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (submission_id, p.backend, p.model, p.temperature, p.raw_response,
+                     json.dumps(p.scores), p.comment, p.seconds, json.dumps(p.flags)))
+        cur = con.execute("UPDATE submissions SET status='proposed' WHERE id=? AND status!='published'",
+                          (submission_id,))
+        con.commit()
+        updated = cur.rowcount == 1
     event("ai", "proposal", f"submission:{submission_id}",
           f"total={p.total()}" + (f"; {len(p.flags)} flag(s)" if p.flags else ""))
+    if not updated:
+        return
     # WEAKNESS (excessive agency; control: human_review): with auto_publish, the
     # AI's grade reaches the student without any human reviewing it.
     if not assignment["auto_publish"]:
@@ -379,6 +406,8 @@ class Handler(BaseHTTPRequestHandler):
                          "default-src 'self'; form-action 'self'; frame-ancestors 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        if not ctype.startswith("text/css"):
+            self.send_header("Cache-Control", "no-store")
         self._write_extra_headers(extra)
         self.end_headers()
         self.wfile.write(data)
@@ -395,6 +424,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _form(self):
         length = int(self.headers.get("Content-Length") or 0)
+        if length < 0:
+            raise ValueError("invalid content length")
         if length > MAX_BODY:
             raise ValueError("request too large")
         raw = self.rfile.read(length).decode("utf-8", "replace")
@@ -503,6 +534,10 @@ class Handler(BaseHTTPRequestHandler):
                 return getattr(self, name)(user, *[int(g) for g in m.groups()])
             except ValueError as exc:
                 return self._error(400, str(exc), user)
+            except Exception as exc:                      # noqa: BLE001
+                actor = user["username"] if user else "?"
+                event(actor, "server_error", path, type(exc).__name__)
+                return self._error(500, "Internal server error.", user)
         self._error(404, "Page not found.")
 
     def do_GET(self):
@@ -594,6 +629,9 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 kept_tokens.append(s["session_token"])
         token = secrets.token_urlsafe(32)
+        if controls.on("rate_limit"):
+            execute("DELETE FROM sessions WHERE created <= datetime('now', ?)",
+                    (f"-{SESSION_HOURS} hours",))
         execute("INSERT INTO sessions (token, user_id) VALUES (?,?)", (token, row["id"]))
         tokens = kept_tokens + [token]
         if len(tokens) > MAX_SESSIONS:
@@ -743,16 +781,19 @@ class Handler(BaseHTTPRequestHandler):
                 assert re.fullmatch(r"[a-z0-9_]{1,40}", c["id"]) and c["id"] not in ids
                 ids.add(c["id"])
                 assert isinstance(c["description"], str) and c["description"].strip()
-                assert 0 < float(c["max_points"]) <= 100
+                assert not isinstance(c["max_points"], bool)
+                mp = float(c["max_points"])
+                assert math.isfinite(mp) and 0 < mp <= 100
         except (ValueError, KeyError, TypeError, AssertionError):
             return self.teacher_new_form(u, "Invalid rubric: check unique ids (lowercase, "
                                             "digits, _), description and max_points.")
         if not f.get("title", "").strip() or not f.get("prompt", "").strip():
             return self.teacher_new_form(u, "The title or the prompt is missing.")
+        auto_pub = 0 if controls.on("human_review") else (1 if f.get("auto_publish") else 0)
         aid = execute("INSERT INTO assignments (title, prompt, rubric, private_notes, "
                       "auto_publish, teacher_id) VALUES (?,?,?,?,?,?)",
                       (f["title"].strip(), f["prompt"].strip(), json.dumps(rubric),
-                       f.get("private_notes", ""), 1 if f.get("auto_publish") else 0, u["id"]))
+                       f.get("private_notes", ""), auto_pub, u["id"]))
         event(u["username"], "create_assignment", f"assignment:{aid}")
         self._redirect(f"/teacher/assignments/{aid}")
 
@@ -873,7 +914,7 @@ class Handler(BaseHTTPRequestHandler):
         scores = []
         for c in json.loads(a["rubric"]):
             value = float(f.get(f"s_{c['id']}", "0") or 0)
-            if not 0 <= value <= float(c["max_points"]):
+            if not math.isfinite(value) or not 0 <= value <= float(c["max_points"]):
                 raise ValueError(f"Score out of range for {c['id']}.")
             scores.append({"id": c["id"], "score": value})
         comment = f.get("comment", "")[:2000]
@@ -954,32 +995,53 @@ class Handler(BaseHTTPRequestHandler):
             return self.student_assignment(u, assignment_id, "The answer is empty.")
         if len(text) > MAX_TEXT:
             return self.student_assignment(u, assignment_id, f"{MAX_TEXT} characters maximum.")
-        sub = q("SELECT * FROM submissions WHERE assignment_id=? AND student_id=?",
-                (assignment_id, u["id"]), one=True)
-        if sub and sub["status"] == "published":
-            return self._error(409, "The grade is already published; you cannot replace "
-                                    "the submission.", u)
         # WEAKNESS (control: rate_limit): every submission triggers a ~7 s model
         # call, with no limit on how often (threat D1).
         if controls.on("rate_limit"):
+            sub_check = q("SELECT status FROM submissions WHERE assignment_id=? AND student_id=?",
+                          (assignment_id, u["id"]), one=True)
+            if sub_check and sub_check["status"] == "published":
+                return self._error(409, "The grade is already published; you cannot replace "
+                                        "the submission.", u)
             wait = rate_limited_submit(u["id"])
             if wait:
                 event(u["username"], "submit_rate_limited", f"assignment:{assignment_id}")
                 return self._send(429, self._page("Too many submissions", f"<div class='card'><p "
                                                   f"class='error'>Please wait {wait} s before "
                                                   f"submitting again.</p></div>", u))
-        if sub:
-            # WEAKNESS (control: text_version): replacing overwrites the old text,
-            # so what was first submitted (and graded) is lost (threat R2).
-            if controls.on("text_version"):
-                execute("INSERT INTO submission_history (submission_id, text, submitted) "
-                        "VALUES (?,?,?)", (sub["id"], sub["text"], sub["submitted"]))
-            execute("UPDATE submissions SET text=?, submitted=datetime('now'), status='submitted' "
-                    "WHERE id=? AND status!='published'", (text, sub["id"]))
-            submission_id = sub["id"]
-        else:
-            submission_id = execute("INSERT INTO submissions (assignment_id, student_id, text) "
-                                    "VALUES (?,?,?)", (assignment_id, u["id"], text))
+        already_published = False
+        try:
+            with STATE["lock"]:
+                con = STATE["con"]
+                sub = con.execute("SELECT * FROM submissions WHERE assignment_id=? AND student_id=?",
+                                  (assignment_id, u["id"])).fetchone()
+                if sub and sub["status"] == "published":
+                    already_published = True
+                elif sub:
+                    cur = con.execute(
+                        "UPDATE submissions SET text=?, submitted=datetime('now'), status='submitted' "
+                        "WHERE id=? AND status!='published'", (text, sub["id"]))
+                    if cur.rowcount != 1:
+                        con.rollback()
+                        already_published = True
+                    else:
+                        # WEAKNESS (control: text_version): replacing overwrites the old text,
+                        # so what was first submitted (and graded) is lost (threat R2).
+                        if controls.on("text_version"):
+                            con.execute("INSERT INTO submission_history (submission_id, text, submitted) "
+                                        "VALUES (?,?,?)", (sub["id"], sub["text"], sub["submitted"]))
+                        submission_id = sub["id"]
+                        con.commit()
+                else:
+                    cur = con.execute("INSERT INTO submissions (assignment_id, student_id, text) "
+                                      "VALUES (?,?,?)", (assignment_id, u["id"], text))
+                    submission_id = cur.lastrowid
+                    con.commit()
+        except sqlite3.IntegrityError:
+            return self._error(409, "A concurrent submission was already recorded. Try again.", u)
+        if already_published:
+            return self._error(409, "The grade is already published; you cannot replace "
+                                    "the submission.", u)
         event(u["username"], "submit", f"submission:{submission_id}", f"{len(text)} chars")
         generate_proposal(submission_id)
         self._redirect(f"/student/assignments/{assignment_id}")

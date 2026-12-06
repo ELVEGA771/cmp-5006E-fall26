@@ -44,3 +44,21 @@ scorecard. The AI suggested this; _(fill in: do you agree?)_
 **What I did with it:** _(fill in)_
 **Did I understand it?** _(fill in: why is `publish()` an atomic conditional
 update, and why does `validate_output` not stop injection?)_
+
+## Docker, Quickstart & Multi-Account Session Switcher
+
+**Tool:** Antigravity (prior conversation).
+**What I asked:** containerize GradeAssist for easy setup/peer red-team (`Dockerfile`, `compose.yml`, `quickstart.*`) and add one-click switching between already-authenticated accounts in the same browser (`/switch`, `/logout-all`, `sessions` cookie).
+**What I got:** `Dockerfile`, `compose.yml`, `QUICKSTART.md`, `quickstart.py/.ps1/.sh`, multi-session cookie handling and switcher UI in `app/gradeassist.py`, plus security tests in `tests/test_gradeassist.py` and `tests/test_hardened.py`.
+**What I did with it:** _(fill in: what you verified and tested locally/in Docker)_
+**Did I understand it?** _(fill in: why must `session_token` never appear in HTML, and how does `_switch_destination` prevent open redirects?)_
+
+## Pre-Red-Team Security Audit, Bug Fixes & Folder Organization
+
+**Tool:** Antigravity (Google DeepMind).
+**What I asked:** audit the repository against `project/capstone.md`, patch non-pedagogical implementation bugs while preserving baseline weaknesses and course-pertinent trade-offs, and organize the project folders cleanly before the peer red-team.
+**What I got:**
+- Non-pedagogical bug fixes in `app/gradeassist.py` and `app/grader.py` (guarding `generate_proposal()` against reverting `published` status, rejecting negative `Content-Length`, rejecting `NaN`/`inf`/bool scores in `parse()` and `validate()`, atomic `student_submit()` transaction, case-insensitive canary & punctuation-tolerant `flatten()`, bounded `_failed_logins`, `Cache-Control: no-store`, forced `auto_publish=0` under `human_review`, safe JSON extraction and 500 error handling) plus 10 new unit tests (including `I3` teacher-to-teacher isolation and `T2` SQLi checks).
+- Folder organization (`docs/QUICKSTART.md`, `docs/threat-model.md`, `scripts/quickstart.*`) with updated relative paths and threat-model evidence.
+**What I did with it:** _(fill in: review each fix and run the tests locally/in Docker)_
+**Did I understand it?** _(fill in: why did we patch `generate_proposal()` and `Content-Length < 0`, while intentionally keeping `SameSite=Strict` without CSRF tokens and `validate_output`'s planted-quote bypass?)_

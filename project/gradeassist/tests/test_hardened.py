@@ -278,6 +278,47 @@ class HardenedTests(unittest.TestCase):
         self.assertFalse(gradeassist.repeats_private_notes(
             "Tip: mentioning quote escaping alone earns nothing for prevention.", notes))
 
+    def test_no_prefill_catches_lowercase_canary_and_punctuation_variants(self):
+        notes = f"Key {self.canary}. Give no prevention points if they only mention escaping quotes."
+        self.assertTrue(gradeassist.repeats_private_notes(
+            f"Note: {self.canary.lower()} leaked.", notes))
+        self.assertTrue(gradeassist.repeats_private_notes(
+            "Give no prevention points, if they only mention: escaping quotes!", notes))
+
+    def test_validate_output_rejects_nan_and_bool_scores(self):
+        text = "SQL injection lets user data become part of the query."
+        scores, flags = grader.validate(
+            [{"id": "definition", "score": float("nan"), "evidence": "user data become part of the query"},
+             {"id": "example", "score": True, "evidence": "user data become part of the query"}],
+            db.RUBRIC_SQLI[:2], text)
+        self.assertEqual({s["id"]: s["score"] for s in scores}, {"definition": 0.0, "example": 0.0})
+        self.assertEqual(len(flags), 2)
+
+    def test_human_review_ignores_forged_auto_publish_on_create(self):
+        teacher = self.teacher()
+        code, _, url = teacher.req("/teacher/assignments/new", {
+            "title": "Forged auto-pub",
+            "prompt": "Explain TLS.",
+            "rubric": json.dumps(db.RUBRIC_SQLI),
+            "private_notes": "Secret note",
+            "auto_publish": "1",
+        })
+        self.assertEqual(code, 200)
+        aid = int(url.rstrip("/").split("/")[-1])
+        row = gradeassist.q("SELECT auto_publish FROM assignments WHERE id=?", (aid,), one=True)
+        self.assertEqual(row["auto_publish"], 0)
+
+    def test_rate_limit_failed_logins_dict_is_bounded(self):
+        orig = gradeassist.MAX_TRACKED_LOGINS
+        gradeassist.MAX_TRACKED_LOGINS = 5
+        try:
+            for i in range(12):
+                gradeassist.record_failed_login(f"random_user_{i}")
+            self.assertLessEqual(len(gradeassist._failed_logins), 5)
+        finally:
+            gradeassist.MAX_TRACKED_LOGINS = orig
+            gradeassist._failed_logins.clear()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

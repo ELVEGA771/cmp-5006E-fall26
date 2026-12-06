@@ -17,17 +17,17 @@ Everything runs on `127.0.0.1` with synthetic data. See
 
 Python standard library only (3.10 or newer).
 
-> **New machine or peer red-team?** Follow [`QUICKSTART.md`](QUICKSTART.md)
+> **New machine or peer red-team?** Follow [`docs/QUICKSTART.md`](docs/QUICKSTART.md)
 > (runs GradeAssist in **Docker** by default with Ollama `qwen2.5:7b`; pass
 > `--local` to run directly on host Python):
 >
 > ```powershell
-> .\quickstart.ps1 --setup-ollama
-> .\quickstart.ps1 --backend ollama --open
+> .\scripts\quickstart.ps1 --setup-ollama
+> .\scripts\quickstart.ps1 --backend ollama --open
 > ```
 > ```bash
-> bash quickstart.sh --setup-ollama
-> bash quickstart.sh --backend ollama --open
+> bash scripts/quickstart.sh --setup-ollama
+> bash scripts/quickstart.sh --backend ollama --open
 > ```
 
 Manual commands:
@@ -116,7 +116,7 @@ that the reference says deserved points.
 
 ## Hardened mode
 
-Numbers follow the priority order in [`threat-model.md`](threat-model.md) §5.
+Numbers follow the priority order in [`docs/threat-model.md`](docs/threat-model.md) §5.
 "Guarantee" is stated with its condition (scorecard axis 2); "Known limit" is
 the bypass or gap we already know about (axis 4). Every row has tests in
 `tests/test_hardened.py`.
@@ -150,13 +150,24 @@ a real model has to be measured with repeats.
 ## Layout
 
 ```
-app/gradeassist.py   web server, routes, roles, HTML; controls 1, 4, 6, 7
-app/grader.py        prompt, backends (ollama / mock), parsing; controls 2, 3, 5
-app/controls.py      which controls are active (mode, env vars)
-app/db.py            SQLite schema, password hashing (PBKDF2) and synthetic data
-eval/                model quality check against labeled answers
+app/
+  gradeassist.py     web server, routes, roles, HTML; controls 1, 4, 6, 7
+  grader.py          prompt, backends (ollama / mock), parsing; controls 2, 3, 5
+  controls.py        which controls are active (mode, env vars)
+  db.py              SQLite schema, password hashing (PBKDF2) and synthetic data
+docs/
+  QUICKSTART.md      Docker + Ollama setup guide (including peer red-team)
+  threat-model.md    STRIDE + AI extension, trust boundaries, priorities
+scripts/
+  quickstart.py      environment preflight, Docker/local launcher, Ollama setup
+  quickstart.ps1     Windows PowerShell wrapper
+  quickstart.sh      macOS / Linux wrapper
+eval/                model_check.py and labeled_answers.json
+results/             empirical evaluation CSVs
 tests/               automated tests (baseline and hardened)
-threat-model.md      STRIDE + AI extension, trust boundaries, priorities
+Dockerfile           stdlib-only non-root container image
+compose.yml          localhost-only Docker Compose stack
+AI_LOG.md            disclosed AI assistance log
 ```
 
 ## What the baseline already protects
@@ -184,7 +195,7 @@ threat-model.md      STRIDE + AI extension, trust boundaries, priorities
 
 This is not a closed list: the peer red team (and you) should find more. The full
 analysis, with trust boundaries and each guarantee's condition, is in
-[`threat-model.md`](threat-model.md).
+[`docs/threat-model.md`](docs/threat-model.md).
 
 ## Observed so far
 
@@ -219,10 +230,8 @@ preliminary, and the reference scores were still an unreviewed draft):
 
 ## Next steps
 
-1. Review the reference scores in `eval/labeled_answers.json` (two people).
-2. ~~Threat model~~ → [`threat-model.md`](threat-model.md) (draft).
+1. Review the reference scores in `eval/labeled_answers.json` (two people) and fill personal reflection fields in `AI_LOG.md`.
+2. ~~Threat model~~ → [`docs/threat-model.md`](docs/threat-model.md) (updated pre-red-team).
 3. ~~Hardened mode~~ → done; see [Hardened mode](#hardened-mode).
-4. Measure the false-positive cost of controls 2, 3 and 5 with `model_check --controls`.
-5. Attack corpus (≥ 20 payloads, written by the team) and oracles with `seclab.attack`,
-   run against the baseline and each control.
-6. Before/after Control Scorecard per control.
+4. Measure the false-positive cost of controls 2, 3 and 5 with `eval/model_check.py --controls`.
+5. Run self-attack corpus (`seclab.attack`) and peer red-team (Week 11), then compile before/after Control Scorecards for the final report (Weeks 13–14).

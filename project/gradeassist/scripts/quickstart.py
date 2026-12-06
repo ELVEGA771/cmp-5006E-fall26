@@ -4,14 +4,14 @@ Designed for someone setting up GradeAssist on a brand-new machine (or a peer
 red-team evaluating the app). Uses Python's standard library only.
 
 Examples:
-    python quickstart.py                      # check env and start in Docker (default)
-    python quickstart.py --with-ollama        # start GradeAssist + Ollama in Docker
-    python quickstart.py --mode hardened      # start in Docker with all 7 controls on
-    python quickstart.py --local              # run directly on host Python (no Docker)
-    python quickstart.py --check              # preflight check only (no server started)
-    python quickstart.py --setup-ollama       # install/start host Ollama, pull model, verify
-    python quickstart.py --test               # run unit tests and exit
-    python quickstart.py --reset-db           # reset database and start fresh
+    python scripts/quickstart.py                      # check env and start in Docker (default)
+    python scripts/quickstart.py --with-ollama        # start GradeAssist + Ollama in Docker
+    python scripts/quickstart.py --mode hardened      # start in Docker with all 7 controls on
+    python scripts/quickstart.py --local              # run directly on host Python (no Docker)
+    python scripts/quickstart.py --check              # preflight check only (no server started)
+    python scripts/quickstart.py --setup-ollama       # install/start host Ollama, pull model, verify
+    python scripts/quickstart.py --test               # run unit tests and exit
+    python scripts/quickstart.py --reset-db           # reset database and start fresh
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO_ROOT = os.path.dirname(os.path.dirname(ROOT))
 APP_DIR = os.path.join(ROOT, "app")
 sys.path.insert(0, APP_DIR)
@@ -141,7 +141,7 @@ def run_preflight(args, env: dict[str, str]) -> bool:
         mark = OK if docker_ok else (WARN if args.check else FAIL)
         print(f"{mark} Docker: {docker_msg}")
         if not docker_ok and use_docker:
-            print("    Start Docker Desktop / Engine, or run without Docker: python quickstart.py --local")
+            print("    Start Docker Desktop / Engine, or run without Docker: python scripts/quickstart.py --local")
 
     if args.check:
         if importlib.util.find_spec("seclab") is not None:
@@ -177,7 +177,7 @@ def pull_model_if_requested(model: str, ollama_url: str) -> None:
     ollama_cli = _find_ollama_cli()
     if not ollama_cli:
         print(f"{WARN} 'ollama' CLI not found; cannot pull '{model}' automatically.")
-        print("    Run 'python quickstart.py --setup-ollama', or use --backend mock / --docker --with-ollama.")
+        print("    Run 'python scripts/quickstart.py --setup-ollama', or use --backend mock / --docker --with-ollama.")
         return
     print(f"Pulling Ollama model '{model}'...")
     subprocess.run([ollama_cli, "pull", model], check=False)
@@ -274,7 +274,7 @@ def setup_ollama(model: str, ollama_url: str, assume_yes: bool = False) -> int:
 
     print("-" * 60)
     print("Ollama is ready! Launch GradeAssist with:")
-    print(f"  python quickstart.py --backend ollama --model {model} --open")
+    print(f"  python scripts/quickstart.py --backend ollama --model {model} --open")
     return 0
 
 
@@ -306,12 +306,12 @@ def run_docker(args, env: dict[str, str]) -> int:
     ok, why = _docker_usable()
     if not ok:
         print(f"{FAIL} Docker is not ready: {why}")
-        print("    Start Docker Desktop / Engine, or run without Docker: python quickstart.py --local")
+        print("    Start Docker Desktop / Engine, or run without Docker: python scripts/quickstart.py --local")
         return 1
     port = int(env.get("PORT", "8000"))
     if _port_in_use(port):
         print(f"{FAIL} Port {port} is already in use on 127.0.0.1.")
-        print(f"    Stop the process using port {port} or re-run with: python quickstart.py --port {port + 1}")
+        print(f"    Stop the process using port {port} or re-run with: python scripts/quickstart.py --port {port + 1}")
         return 1
     cmd = ["docker", "compose"]
     compose_env = env.copy()
@@ -429,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
     port = int(env.get("PORT", "8000"))
     if _port_in_use(port):
         print(f"{FAIL} Port {port} is already in use on 127.0.0.1.")
-        print(f"    Stop the process using port {port} or re-run with: python quickstart.py --port {port + 1}")
+        print(f"    Stop the process using port {port} or re-run with: python scripts/quickstart.py --port {port + 1}")
         return 1
 
     url = f"http://127.0.0.1:{port}"

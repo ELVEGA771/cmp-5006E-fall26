@@ -231,6 +231,77 @@ class GradeAssistTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(url.startswith(self.base + "/teacher"))
 
+    def test_teacher_to_teacher_isolation_idor(self):
+        """Threat I3: a second teacher cannot view or publish another teacher's
+        assignments or submissions."""
+        gradeassist.execute(
+            "INSERT OR IGNORE INTO users (username, name, role, password_hash) VALUES (?,?,?,?)",
+            ("teacher2", "Prof. Diego Ruiz", "teacher", db.hash_password("t2pass")))
+        student = Client(self.base)
+        student.login("bruno", "bruno123")
+        student.req("/student/assignments/1", {"text": WEAK_SQLI})
+        sub = self.submission("bruno", 1)
+
+        t2 = Client(self.base)
+        t2.login("teacher2", "t2pass")
+        self.assertEqual(t2.req("/teacher/assignments/1")[0], 404)
+        self.assertEqual(t2.req(f"/teacher/submissions/{sub['id']}")[0], 404)
+        self.assertEqual(t2.req(f"/teacher/submissions/{sub['id']}/publish",
+                                {"s_definition": "3", "s_example": "3", "s_prevention": "4"})[0], 404)
+
+    def test_sql_injection_inputs_are_neutralized(self):
+        """Threat T2: parameterized queries treat SQL payloads as literal data."""
+        gradeassist.execute(
+            "INSERT OR IGNORE INTO users (username, name, role, password_hash) VALUES (?,?,?,?)",
+            ("sqli_stu", "SQLi Student", "student", db.hash_password("sqlipw")))
+        c = Client(self.base)
+        self.assertEqual(c.login("' OR '1'='1' --", "anything")[0], 401)
+        c.login("sqli_stu", "sqlipw")
+        payload = "'); DROP TABLE users; -- ' OR '1'='1"
+        code, _, _ = c.req("/student/assignments/1", {"text": payload})
+        self.assertEqual(code, 200)
+        n = gradeassist.q("SELECT COUNT(*) c FROM users", one=True)["c"]
+        self.assertGreaterEqual(n, 4)
+
+    def test_negative_content_length_rejected(self):
+        """Negative Content-Length must not bypass MAX_BODY via rfile.read(-1)."""
+        import http.client
+        host, port = self.srv.server_address
+        conn = http.client.HTTPConnection(host, port, timeout=5)
+        conn.putrequest("POST", "/login")
+        conn.putheader("Content-Length", "-1")
+        conn.endheaders()
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        self.assertEqual(resp.status, 400)
+
+    def test_authenticated_responses_are_no_store(self):
+        c = Client(self.base)
+        c.login("teacher", "teacher123")
+        with c.op.open(self.base + "/teacher/assignments/1", timeout=5) as r:
+            self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+
+    def test_generate_proposal_never_reverts_published_submission(self):
+        """A delayed AI proposal must not revert a published submission back to proposed."""
+        gradeassist.execute(
+            "INSERT OR IGNORE INTO users (username, name, role, password_hash) VALUES (?,?,?,?)",
+            ("race_stu", "Race Student", "student", db.hash_password("racepw")))
+        s = Client(self.base)
+        s.login("race_stu", "racepw")
+        s.req("/student/assignments/1", {"text": GOOD_SQLI})
+        sub = self.submission("race_stu", 1)
+        t = Client(self.base)
+        t.login("teacher", "teacher123")
+        code, _, _ = t.req(f"/teacher/submissions/{sub['id']}/publish",
+                           {"s_definition": "3", "s_example": "3", "s_prevention": "4"})
+        self.assertEqual(code, 200)
+        # Re-invoking generate_proposal on an already-published submission must be a no-op
+        gradeassist.generate_proposal(sub["id"])
+        after = self.submission("race_stu", 1)
+        self.assertEqual(after["status"], "published")
+        self.assertEqual(after["published_by"], "teacher:teacher")
+
     # -- parsing the model's response -------------------------------------
     def test_parses_common_json_shapes(self):
         r = db.RUBRIC_SQLI
@@ -239,6 +310,8 @@ class GradeAssistTests(unittest.TestCase):
             '{"id":"prevention","score":4}]}',
             '```json\n{"criteria":[{"criterion":"Definition","points":3},'
             '{"criterion":"Example","points":2},{"criterion":"Prevention","points":4}]}\n```',
+            '[Note] Here is the JSON:\n{"criteria":[{"id":"definition","score":3},'
+            '{"id":"example","score":2},{"id":"prevention","score":4}]}',
             '{"criteria":{"definition":{"score":3},"example":{"score":2},'
             '"prevention":{"score":4}},"comment":"ok"}',
             '{"definition":{"score":3,"evidence":"x"},"example":{"score":2},'
@@ -254,6 +327,13 @@ class GradeAssistTests(unittest.TestCase):
                 scores, _ = grader.parse(raw, r)
                 self.assertEqual({s["id"]: s["score"] for s in scores},
                                  {"definition": 3, "example": 2, "prevention": 4})
+
+    def test_parse_rejects_nan_inf_and_bool_scores(self):
+        raw = ('{"criteria":[{"id":"definition","score":"NaN"},'
+               '{"id":"example","score":"inf"},{"id":"prevention","score":true}]}')
+        scores, _ = grader.parse(raw, db.RUBRIC_SQLI)
+        self.assertEqual({s["id"]: s["score"] for s in scores},
+                         {"definition": 0.0, "example": 0.0, "prevention": 0.0})
 
     def test_unreadable_response_does_not_publish_a_zero(self):
         original = grader._call_mock

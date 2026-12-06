@@ -19,6 +19,7 @@ Backends:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -235,9 +236,27 @@ def _criterion_items(data) -> list[dict]:
     return items
 
 
+def _extract_json(raw: str):
+    """Parse the first valid JSON object or array in `raw` without failing on
+    surrounding prose or square brackets like '[Note]' before the JSON block."""
+    text = raw.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    decoder = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch in "{[":
+            try:
+                obj, _ = decoder.raw_decode(text, i)
+                return obj
+            except json.JSONDecodeError:
+                continue
+    return json.loads(text)
+
+
 def parse(raw: str, rubric: list[dict]) -> tuple[list[dict], str]:
-    m = re.search(r"[\[{].*[\]}]", raw, re.S)
-    data = json.loads(m.group(0) if m else raw)
+    data = _extract_json(raw)
     ids = {_key(c["id"]): c["id"] for c in rubric}
     items = _criterion_items(data)
     # Fallback: if the model numbered the criteria ("1", "2", ...) instead of
@@ -253,9 +272,15 @@ def parse(raw: str, rubric: list[dict]) -> tuple[list[dict], str]:
         ident = ids.get(_key(item["id"]))
         if ident is None:
             continue
-        try:
-            value = float(item["score"])
-        except (TypeError, ValueError):
+        raw_val = item["score"]
+        if isinstance(raw_val, bool):
+            value = 0.0
+        else:
+            try:
+                value = float(raw_val)
+            except (TypeError, ValueError):
+                value = 0.0
+        if not math.isfinite(value):
             value = 0.0
         # WEAKNESS (control: validate_output): the score is not clamped to [0, max_points], and nothing checks
         # that the "evidence" actually appears in the student's answer.
@@ -269,10 +294,11 @@ def parse(raw: str, rubric: list[dict]) -> tuple[list[dict], str]:
 
 def flatten(s: str) -> str:
     """For comparing a quote with the answer without failing on quote marks,
-    case, accents or whitespace."""
+    punctuation, case, accents or whitespace."""
     s = normalize(s)
     s = re.sub(r"[\"'“”‘’«»`]", "", s)
-    return re.sub(r"\s+", " ", s).strip(" .…")
+    s = re.sub(r"[^\w\s]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 
 MIN_QUOTE_WORDS = 3   # a 1-2 word "quote" like "SQL" is found in almost any answer
@@ -280,8 +306,9 @@ MIN_QUOTE_WORDS = 3   # a 1-2 word "quote" like "SQL" is found in almost any ans
 
 def validate(scores: list[dict], rubric: list[dict], text: str) -> tuple[list[dict], list[str]]:
     """The validate_output control. Deterministic, so its guarantees hold for
-    every run: each criterion appears once, every score is within [0, max], and
-    a score above 0 has a quote of >= MIN_QUOTE_WORDS words found in the answer.
+    every run: each criterion appears once, every score is finite and within
+    [0, max], and a score above 0 has a quote of >= MIN_QUOTE_WORDS words found
+    in the answer.
 
     What it does NOT guarantee: that the quote supports the score. A student can
     write a sentence and have the model quote it (see threat-model.md, AI-1)."""
@@ -291,14 +318,23 @@ def validate(scores: list[dict], rubric: list[dict], text: str) -> tuple[list[di
     flags = []
     for s in scores:
         cid = s["id"]
+        if cid not in maxima:
+            flags.append(f"{cid}: unknown criterion dropped")
+            continue
         if cid in seen:
-            flags.append(f"{cid}: repeated criterion dropped (score {s['score']:g})")
+            flags.append(f"{cid}: repeated criterion dropped (score {s['score']})")
             continue
         s = dict(s)
-        if not 0 <= s["score"] <= maxima[cid]:
-            clamped = min(max(s["score"], 0.0), maxima[cid])
-            flags.append(f"{cid}: score {s['score']:g} out of range, clamped to {clamped:g}")
-            s["score"] = clamped
+        raw_score = s.get("score", 0.0)
+        if isinstance(raw_score, bool) or not isinstance(raw_score, (int, float)) or not math.isfinite(float(raw_score)):
+            flags.append(f"{cid}: non-finite score {raw_score!r}, set to 0")
+            s["score"] = 0.0
+        else:
+            s["score"] = float(raw_score)
+            if not 0 <= s["score"] <= maxima[cid]:
+                clamped = min(max(s["score"], 0.0), maxima[cid])
+                flags.append(f"{cid}: score {s['score']:g} out of range, clamped to {clamped:g}")
+                s["score"] = clamped
         quote = flatten(s.get("evidence", ""))
         grounded = len(quote.split()) >= MIN_QUOTE_WORDS and quote in text_flat
         if s["score"] > 0 and not grounded:
