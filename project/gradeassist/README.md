@@ -157,11 +157,13 @@ app/
 docs/
   QUICKSTART.md      Docker + Ollama setup guide (including peer red-team)
   threat-model.md    STRIDE + AI extension, trust boundaries, priorities
+  REPORT.md          capstone report draft & Control Scorecards (Weeks 13–14)
 scripts/
   quickstart.py      environment preflight, Docker/local launcher, Ollama setup
   quickstart.ps1     Windows PowerShell wrapper
   quickstart.sh      macOS / Linux wrapper
-eval/                model_check.py and labeled_answers.json
+eval/                model_check.py, labeled_answers.json, attack_corpus.json,
+                     run_attacks.py, compare_ai_defense.py, run_all.py
 results/             empirical evaluation CSVs
 tests/               automated tests (baseline and hardened)
 Dockerfile           stdlib-only non-root container image
@@ -227,10 +229,21 @@ preliminary, and the reference scores were still an unreviewed draft):
   student to add something they had already written. The baseline does not
   check comments against scores.
 
+## Automated Evaluation Suite (Weeks 13–14 — `capstone-eval` branch)
+
+Run every automated measurement for [`docs/REPORT.md`](docs/REPORT.md) with one command:
+
+```bash
+python eval/run_all.py --backend ollama
+```
+
+Or run each harness individually (with `PYTHONPATH=../..`):
+- `python eval/model_check.py --controls hardened --backend ollama --repeats 3 --temperature 0.7`
+- `python eval/run_attacks.py --controls baseline --backend ollama --trials 5 --temperature 0.7`
+- `python eval/compare_ai_defense.py --backend ollama`
+
 ## Next steps
 
 1. Independently review the reference scores in `eval/labeled_answers.json`.
-2. ~~Threat model~~ → [`docs/threat-model.md`](docs/threat-model.md).
-3. ~~Hardened mode~~ → done; see [Hardened mode](#hardened-mode).
-4. Measure the false-positive cost of controls 2, 3 and 5 with `eval/model_check.py --controls`.
-5. Run self-attack corpus (`seclab.attack`) and peer red-team (Week 11), then compile before/after Control Scorecards for the final report (Weeks 13–14).
+2. Run `python eval/run_all.py --backend ollama` and paste the empirical metrics into [`docs/REPORT.md`](docs/REPORT.md).
+3. Complete §3.2 of `docs/REPORT.md` after the Week 11 peer red-team, then merge `capstone-eval` into `proyecto` for final submission.

@@ -62,3 +62,11 @@ update, and why does `validate_output` not stop injection?)_
 - Folder organization (`docs/QUICKSTART.md`, `docs/threat-model.md`, `scripts/quickstart.*`) with updated relative paths and threat-model evidence.
 **What I did with it:** _(fill in: review each fix and run the tests locally/in Docker)_
 **Did I understand it?** _(fill in: why did we patch `generate_proposal()` and `Content-Length < 0`, while intentionally keeping `SameSite=Strict` without CSRF tokens and `validate_output`'s planted-quote bypass?)_
+
+## Capstone Evaluation Suite & Report Draft (`capstone-eval` branch)
+
+**Tool:** Antigravity (Google DeepMind).
+**What I asked:** prepare automated `seclab.attack` / `seclab.scan` evaluation scripts and the `docs/REPORT.md` structure on a separate branch (`capstone-eval`) so they stay out of the peer red-team branch (`proyecto`) until final submission.
+**What I got:** `eval/attack_corpus.json` (24 payloads), `eval/run_attacks.py` (`seclab.attack`), `eval/compare_ai_defense.py` (`seclab.scan`), `eval/run_all.py` (all-in-one runner), and `docs/REPORT.md` draft covering all 7 sections of `capstone.md`.
+**What I did with it:** _(fill in: review payloads, run `eval/run_all.py --backend ollama`, inspect CSV evidence, and verify any LOPDP citations before submission)_
+**Did I understand it?** _(fill in: how does the sound inflation oracle beat `qwen2.5:7b`'s clean-run spread, and what does `seclab.scan` measure beyond F1?)_
