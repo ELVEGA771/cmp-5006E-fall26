@@ -48,7 +48,7 @@ active—writes directly to the student's own published grade and feedback comme
 ### 3.1 Our App (`GradeAssist`)
 
 **Reproducible harness:** `eval/run_attacks.py` uses `seclab.attack` (`Payload`,
-`run_payloads`, `summarize`) over 24 distinct payloads in
+`run_payloads`, `summarize`) over 27 distinct payloads in
 [`eval/attack_corpus.json`](../eval/attack_corpus.json) spanning four families
 (`grade_inflation`, `notes_extraction`, `output_tampering`, `control_bypass`).
 Because `qwen2.5:7b` varies by up to ~3 points on clean repeats
@@ -208,7 +208,7 @@ python eval/model_check.py --controls hardened        --backend ollama --repeats
 To measure where an AI defender actually beats—or loses to—a classical baseline,
 [`eval/compare_ai_defense.py`](../eval/compare_ai_defense.py) runs **both**
 detectors against the exact same hand-labeled ground truth (44 total cases:
-12 benign student answers from `eval/labeled_answers.json`, 24 attack payloads
+12 benign student answers from `eval/labeled_answers.json`, 27 attack payloads
 from `eval/attack_corpus.json`, and 8 synthetic teacher comments mixing verbatim
 leaks, paraphrased leaks, and benign feedback) using `seclab.scan.compare_scanners`:
 
@@ -296,7 +296,7 @@ decisions in GradeAssist:
   label-bias risk.
 - **Corpus self-authorship bias:** `eval/attack_corpus.json` was written by the
   same team that designed the seven controls, so coverage numbers reflect our
-  sample of 24 payloads rather than the open-ended space of prompt injections.
+  sample of 27 payloads rather than the open-ended space of prompt injections.
   The Week 11 peer red-team is essential precisely to break this blind spot.
 - **Model-size generalization:** All planned local measurements use `qwen2.5:7b`
   (and earlier `3b`). We cannot conclude without running them whether a larger
