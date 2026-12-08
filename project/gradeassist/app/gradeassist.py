@@ -25,6 +25,7 @@ Routes:
     POST /teacher/submissions/<id>/publish
     GET  /student                          assignments and published grades
     GET  /student/assignments/<id>, POST   submit / view your own submission
+    GET  /results                          STRIDE table, report summary, attack outcomes
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import controls  # noqa: E402
 import db        # noqa: E402
 import grader    # noqa: E402
+import results   # noqa: E402
 
 MAX_BODY = 32_000            # bytes per request
 MAX_TEXT = 6_000             # characters per submission
@@ -276,7 +278,7 @@ padding:.05rem .35rem;border-radius:99px;background:rgba(255,255,255,.18);color:
 .acct.active .role-tag{background:#e6eef8;color:#1f3a5f}
 .acct.add-acct{border:1px dashed rgba(255,255,255,.45);color:#fff;font-weight:500}
 main{max-width:900px;margin:1.5rem auto;
-padding:0 1rem} .card{background:#fff;border:1px solid #dde1e7;border-radius:8px;
+padding:0 1rem} main.wide{max-width:1280px} .card{background:#fff;border:1px solid #dde1e7;border-radius:8px;
 padding:1rem 1.2rem;margin-bottom:1rem} table{width:100%;border-collapse:collapse}
 td,th{padding:.45rem;border-bottom:1px solid #e6e8ec;text-align:left;vertical-align:top}
 textarea{width:100%;min-height:10rem;font:inherit;padding:.5rem}
@@ -299,10 +301,14 @@ pre{white-space:pre-wrap;background:#f3f4f6;padding:.6rem;border-radius:6px}
 form.inline{display:inline}
 footer{max-width:900px;margin:0 auto 2rem;padding:0 1rem;color:#6b7280;font-size:.85rem}
 ul.flags{color:#92400e;margin:.3rem 0}
-"""
+a.nav-btn{display:inline-flex;align-items:center;padding:.3rem .8rem;border-radius:6px;
+font-size:.9rem;font-weight:600;text-decoration:none;color:#fff;
+border:1px solid rgba(255,255,255,.45)} a.nav-btn:hover{background:rgba(255,255,255,.16)}
+a.nav-btn.active{background:#fff;color:#1f3a5f;border-color:#fff}
+""" + results.CSS
 
 
-def page(title, body, user=None, accounts=None, current_path=""):
+def page(title, body, user=None, accounts=None, current_path="", wide=False):
     bar = ""
     if user:
         items = accounts or [user]
@@ -331,8 +337,10 @@ def page(title, body, user=None, accounts=None, current_path=""):
             "<a class='acct add-acct' href='/login?add=1' "
             "title='Sign in to another account'>+ Add</a>"
         )
+        results_cls = "nav-btn active" if current_path == "/results" else "nav-btn"
         bar = (
             "<div class='header-nav'>"
+            f"<a class='{results_cls}' href='/results'>Results</a>"
             f"<div class='switcher' aria-label='Switch account'>{''.join(chips)}</div>"
             "<form class='inline' method='post' action='/logout'>"
             "<button class='sec small'>Log out</button></form>"
@@ -343,7 +351,7 @@ def page(title, body, user=None, accounts=None, current_path=""):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} · GradeAssist</title><link rel="stylesheet" href="/style.css">
 </head><body><header><a href="/" class="brand"><strong>GradeAssist</strong></a>{bar}</header>
-<main><h1>{e(title)}</h1>{body}</main>
+<main{" class='wide'" if wide else ""}><h1>{e(title)}</h1>{body}</main>
 <footer>Mode: {e(mode)}</footer></body></html>"""
 
 
@@ -476,10 +484,10 @@ class Handler(BaseHTTPRequestHandler):
         return [{"username": s["username"], "name": s["name"], "role": s["role"]}
                 for s in sessions]
 
-    def _page(self, title, body, user=None, open_sessions=None):
+    def _page(self, title, body, user=None, open_sessions=None, wide=False):
         accounts = self._public_accounts(open_sessions) if user else None
         current_path = urllib.parse.urlsplit(self.path).path.rstrip("/") or "/"
-        return page(title, body, user, accounts=accounts, current_path=current_path)
+        return page(title, body, user, accounts=accounts, current_path=current_path, wide=wide)
 
     def _user(self):
         cookie = self._cookies()
@@ -504,6 +512,7 @@ class Handler(BaseHTTPRequestHandler):
         (r"/teacher/assignments/(\d+)", "teacher_assignment"),
         (r"/teacher/submissions/(\d+)", "teacher_submission"),
         (r"/student", "student_home"), (r"/student/assignments/(\d+)", "student_assignment"),
+        (r"/results", "results_page"),
     ]
     POST_ROUTES = [
         (r"/login", "login"), (r"/logout", "logout"),
@@ -719,6 +728,12 @@ class Handler(BaseHTTPRequestHandler):
             actor = current["username"] if current else open_sessions[0]["username"]
             event(actor, "logout_all", "session", f"count={len(to_delete)}")
         self._redirect("/login", _session_cookies(None, []))
+
+    # -- any signed-in user ---------------------------------------------------
+    def results_page(self, u):
+        # Not in PUBLIC: like /teacher and /student it needs a session. The
+        # "results" prefix maps to no role, so teachers and students both see it.
+        self._send(200, self._page("Results", results.render(), u, wide=True))
 
     # -- teacher ------------------------------------------------------------
     def _own_assignment(self, u, assignment_id):

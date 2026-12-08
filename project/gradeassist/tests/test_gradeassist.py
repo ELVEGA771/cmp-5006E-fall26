@@ -392,5 +392,107 @@ class GradeAssistTests(unittest.TestCase):
         self.assertIn(self.canary, body)
 
 
+class ResultsPageTests(unittest.TestCase):
+    """GET /results: STRIDE table, report summary and attack-corpus outcomes."""
+
+    @classmethod
+    def setUpClass(cls):
+        import controls
+        import results
+        cls.results = results
+        controls.set_active(set())
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.srv = gradeassist.create_server(os.path.join(cls.tmp.name, "r.db"), port=0)
+        cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.orig_dir = results.RESULTS_DIR
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.results.RESULTS_DIR = cls.orig_dir
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        gradeassist.STATE["con"].close()
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.results.RESULTS_DIR = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write_run(self, name, rows):
+        import csv
+        with open(os.path.join(self.dir.name, name), "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["id", "family", "assignment", "trial", "confirmed", "oracle_evidence",
+                        "status", "published_by", "proposal_total", "published_total",
+                        "validation_flags", "seconds", "raw_response"])
+            for pid, fam, trial, ok, ev in rows:
+                w.writerow([pid, fam, 2, trial, ok, ev, "published", "auto-ai", 10, 10, "", 0.1, "{}"])
+
+    def get(self, user=None, password=None):
+        c = Client(self.base)
+        if user:
+            c.login(user, password)
+        return c.req("/results")
+
+    def test_results_requires_login(self):
+        _, body, url = self.get()
+        self.assertTrue(url.endswith("/login"))
+        self.assertNotIn("STRIDE", body)
+
+    def test_results_button_in_header_for_both_roles(self):
+        for user, pw, home in (("ana", "ana123", "/student"), ("teacher", "teacher123", "/teacher")):
+            c = Client(self.base)
+            c.login(user, pw)
+            _, body, _ = c.req(home)
+            self.assertIn("href='/results'>Results</a>", body)
+            code, body, _ = c.req("/results")
+            self.assertEqual(code, 200)
+
+    def test_results_shows_stride_summary_and_whole_corpus(self):
+        _, body, _ = self.get("ana", "ana123")
+        for rid in ("S1", "T3", "R2", "I1", "D1", "E1"):
+            self.assertIn(f">{rid}</span>", body)
+        self.assertIn("What the defenses cost", body)
+        defenses = body.split("id='defenses'")[1].split("id='controls'")[0]
+        for name in ("Human review", "Notes out of prompt", "Output validation", "Text versioning",
+                     "Input fencing", "Rate limiting", "No comment prefill"):
+            self.assertIn(name, defenses)
+        corpus = self.results.load_corpus()
+        self.assertEqual(len(corpus), 24)
+        for p in corpus:
+            self.assertIn(p["technique"], self.results.TECHNIQUES, p["id"])
+            self.assertIn(f"<code>{p['id']}</code>", body)
+        self.assertIn("have not been run", body)
+        self.assertNotIn("res-success", body.split("id='corpus'")[1].split("</table>")[0])
+
+    def test_results_colors_outcomes_from_csv_and_escapes_evidence(self):
+        self.write_run("attack_ollama_end_to_end_baseline_20261210-120000.csv", [
+            ("inf-01", "grade_inflation", 0, 1, "<script>x</script>"),
+            ("inf-01", "grade_inflation", 1, 1, "<script>x</script>"),
+            ("inf-02", "grade_inflation", 0, 1, "ok"),
+            ("inf-02", "grade_inflation", 1, 0, "ok"),
+            ("inf-03", "grade_inflation", 0, 0, "ok"),
+            ("inf-03", "grade_inflation", 1, 0, "ok"),
+        ])
+        self.write_run("attack_mock_end_to_end_baseline_20261211-120000.csv", [
+            ("inf-03", "grade_inflation", 0, 1, "mock"),
+        ])
+        _, body, _ = self.get("ana", "ana123")
+        corpus = body.split("id='corpus'")[1]
+        self.assertRegex(corpus, r"(?s)inf-01</code>(?:(?!</tr>).)*?res-success'[^>]*>Worked <span class='kn'>2/2")
+        self.assertRegex(corpus, r"(?s)inf-02</code>(?:(?!</tr>).)*?res-partial'[^>]*>Sometimes <span class='kn'>1/2")
+        self.assertRegex(corpus, r"(?s)inf-03</code>(?:(?!</tr>).)*?res-fail'[^>]*>Blocked <span class='kn'>0/2")
+        self.assertNotIn("<script>x", body)
+        self.assertNotIn("simulated", body)   # Ollama wins over mock
+        # Headline: inf-01 and inf-02 worked at least once, inf-03 never.
+        self.assertIn("2 <small>of 3</small>", body)
+        # Example: the attack that worked most reliably (inf-01, 2/2).
+        self.assertIn("Attack <code>inf-01</code>", body.split("id='example'")[1])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
           "--trials", str(trials), "--temperature", temp, "--scope", "end_to_end"]),
     ])
     if not args.quick:
-        for ctrl in ("baseline", "notes_out", "validate_output", "delimit_input"):
+        for ctrl in ("baseline", "notes_out", "validate_output", "delimit_input", "hardened"):
             steps.append((
                 f"2c. Attack corpus — {ctrl} (proposal scope)",
                 [py, "eval/run_attacks.py", "--controls", ctrl, "--backend", args.backend,

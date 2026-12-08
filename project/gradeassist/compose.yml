@@ -17,6 +17,8 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - gradeassist_data:/data
+      # Evaluation CSVs shown on /results; new runs appear without a rebuild.
+      - ./results:/app/results:ro
 
   # Optional: run `docker compose --profile ollama up --build` if you do not have
   # Ollama installed on the host machine (set OLLAMA_URL=http://ollama:11434).

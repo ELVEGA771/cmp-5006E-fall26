@@ -4,6 +4,8 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY app/ /app/app/
+# Attack list for the /results page; results/ itself is bind-mounted (compose.yml).
+COPY eval/attack_corpus.json /app/eval/attack_corpus.json
 
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir -p /data \

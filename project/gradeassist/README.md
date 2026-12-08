@@ -56,6 +56,14 @@ reported by `GET /health`.
 Open <http://127.0.0.1:8000>. The database (`gradeassist.db`) is created and
 seeded on first run; delete it to start over.
 
+The **Results** button in the header (any signed-in user) opens `/results`: a
+before/after headline (how many attacks worked), a data-flow diagram,
+the threats the hardened mode fixed (STRIDE), attack outcomes by
+prompt-injection technique, one real attack end to end, the defenses the hardened
+mode layers against each problem, and what each control stopped and cost. The plain-language text lives in
+`app/results.py` (update them there if the threat model or report changes);
+outcomes are read from `results/` on every request.
+
 | Username | Password | Role |
 |---|---|---|
 | `teacher` | `teacher123` | teacher |
@@ -154,6 +162,7 @@ app/
   grader.py          prompt, backends (ollama / mock), parsing; controls 2, 3, 5
   controls.py        which controls are active (mode, env vars)
   db.py              SQLite schema, password hashing (PBKDF2) and synthetic data
+  results.py         the /results page (threat model, summary, attack outcomes)
 docs/
   QUICKSTART.md      Docker + Ollama setup guide (including peer red-team)
   threat-model.md    STRIDE + AI extension, trust boundaries, priorities
